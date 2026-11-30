@@ -1,48 +1,39 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, useId } from "vue";
 
 const props = defineProps({
-  minValue: { type: Number, required: true },
-  maxValue: { type: Number, required: true },
-  placeholder: { type: String, required: true },
-  inverted: { type: Boolean, default: false }
-})
+  label: { type: String, required: true },
+  min: { type: Number, required: true },
+  max: { type: Number, required: true },
+  // Moving right lowers the stored value (smaller characters = more definition).
+  inverted: { type: Boolean, default: false },
+});
 
-const modelValue = defineModel()
+const model = defineModel({ type: Number, required: true });
+const id = useId();
 
-// Internal value for immediate slider feedback
+const mirror = (value) => props.max + props.min - value;
+
 const displayValue = computed({
-  get: () => {
-    if (!props.inverted) return modelValue.value
-    return props.maxValue - (modelValue.value - props.minValue)
-  },
-  set: (val) => {
-    let targetValue = Number(val)
-    if (props.inverted) {
-      targetValue = props.maxValue - (targetValue - props.minValue)
-    }
-    modelValue.value = targetValue
-  }
-})
-
+  get: () => (props.inverted ? mirror(model.value) : model.value),
+  set: (value) => (model.value = props.inverted ? mirror(value) : value),
+});
 </script>
-
 
 <template>
   <div class="container">
-    <label for="title">{{ props.placeholder }}</label>
+    <label :for="id">{{ label }}</label>
     <input
-      id="brightness"
+      :id="id"
+      v-model.number="displayValue"
       class="slider"
       type="range"
-      :min="props.minValue"
-      :max="props.maxValue"
-      v-model.number="displayValue"
+      :min="min"
+      :max="max"
     />
     <div class="value">{{ displayValue }}</div>
   </div>
 </template>
-
 
 <style scoped>
 .container {
@@ -53,11 +44,9 @@ const displayValue = computed({
 .slider {
   width: 100%;
   height: 6px;
-   accent-color: var(--color-muted);
+  accent-color: var(--color-muted);
   border-radius: 3px;
-  outline: none;
   cursor: pointer;
-  transition: background-color 0.3s ease;
 }
 .value {
   text-align: right;
