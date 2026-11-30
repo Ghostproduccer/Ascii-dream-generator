@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import p5 from "p5";
 import { CANVAS_SIZE, FONT_URL, PIXEL_DENSITY } from "@/constants";
 import { brightnessToChar, buildSvg, computeGrid, getBrightness } from "@/utils/ascii";
-import { downloadBlob, downloadUrl } from "@/utils/download";
+import { dataUrlToBlob, saveFile } from "@/utils/download";
 
 const props = defineProps({
   image: { type: String, default: null },
@@ -19,6 +19,11 @@ const canvasContainer = ref(null);
 let sketch = null;
 let sourceImage = null;
 let lastRender = null;
+let pendingFrame = null;
+
+// The canvas keeps its fixed internal size (so exports are identical everywhere);
+// CSS only scales how big it looks.
+const canvasCssSize = `${CANVAS_SIZE}px`;
 
 const render = (p) => {
   const { charSize, charSet, invert } = props;
@@ -80,25 +85,51 @@ async function loadSourceImage(url) {
   }
 }
 
-function download(format) {
-  if (!lastRender) return;
+// Slider drags fire many input events; render at most once per frame
+// (a full re-render is ~13k glyphs at the smallest char size).
+function scheduleRedraw() {
+  if (pendingFrame !== null || !sketch) return;
+  pendingFrame = requestAnimationFrame(() => {
+    pendingFrame = null;
+    sketch?.redraw();
+  });
+}
 
+function cancelPendingRedraw() {
+  if (pendingFrame === null) return false;
+  cancelAnimationFrame(pendingFrame);
+  pendingFrame = null;
+  return true;
+}
+
+// Must stay synchronous: navigator.share needs the tap's user activation.
+function buildExport(format) {
   switch (format) {
     case "svg":
-      downloadBlob(buildSvg(lastRender), "image/svg+xml", "ascii-dream.svg");
-      break;
+      return new Blob([buildSvg(lastRender)], { type: "image/svg+xml" });
     case "txt":
-      downloadBlob(lastRender.lines.join("\n"), "text/plain", "ascii-dream.txt");
-      break;
+      return new Blob([lastRender.lines.join("\n")], { type: "text/plain" });
     case "png":
     case "jpg": {
       const canvas = canvasContainer.value?.querySelector("canvas");
-      if (!canvas) return;
+      if (!canvas) return null;
       const mime = format === "jpg" ? "image/jpeg" : "image/png";
-      downloadUrl(canvas.toDataURL(mime, 0.9), `ascii-dream.${format}`);
-      break;
+      return dataUrlToBlob(canvas.toDataURL(mime, 0.9));
     }
+    default:
+      return null;
   }
+}
+
+function download(format) {
+  // A settings change still waiting for its frame: render it now, synchronously
+  // (p5's redraw() is async), so the export matches the current settings.
+  // lastRender existing means setup (font, alignment) has already finished.
+  if (cancelPendingRedraw() && sketch && sourceImage && lastRender) render(sketch);
+  if (!lastRender) return;
+
+  const blob = buildExport(format);
+  if (blob) saveFile(blob, `ascii-dream.${format}`);
 }
 
 defineExpose({ download });
@@ -109,6 +140,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  cancelPendingRedraw();
   sketch?.remove();
   sketch = null;
 });
@@ -116,7 +148,7 @@ onBeforeUnmount(() => {
 watch(() => props.image, loadSourceImage);
 watch(
   () => [props.brightnessThreshold, props.invert, props.charSize, props.charSet],
-  () => sketch?.redraw(),
+  scheduleRedraw,
 );
 </script>
 
@@ -126,8 +158,18 @@ watch(
 
 <style scoped>
 .canvas-container {
+  width: 100%;
+  /* Never larger than the canvas's real size (+ padding and border). */
+  max-width: calc(v-bind(canvasCssSize) + 1rem + 2px);
   border: 1px solid var(--color-muted);
   padding: 0.5rem;
   background-color: #000;
+}
+
+/* !important beats the inline width/height p5 sets on the canvas. */
+.canvas-container :deep(canvas) {
+  display: block;
+  width: 100% !important;
+  height: auto !important;
 }
 </style>

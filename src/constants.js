@@ -1,3 +1,10 @@
+// Matches the desktop breakpoint used in the CSS. Below it (incl. landscape
+// phones, hence the height check) the app uses the mobile layout.
+export const DESKTOP_MEDIA_QUERY = "(min-width: 900px) and (min-height: 600px)";
+// Phones turned sideways: too short for a bottom drawer, so the controls become
+// a side panel. Disjoint from DESKTOP_MEDIA_QUERY (max-height vs min-height).
+export const LANDSCAPE_PHONE_MEDIA_QUERY = "(orientation: landscape) and (max-height: 599px)";
+
 export const CANVAS_SIZE = 700;
 // Fixed instead of the screen's devicePixelRatio, so PNG/JPG exports are
 // CANVAS_SIZE * PIXEL_DENSITY px on every machine.

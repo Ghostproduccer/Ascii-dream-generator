@@ -8,6 +8,9 @@
   /* Typography */
   --font-base: "Courier", monospace;
   --font-size-base: 15px;
+
+  /* Minimum touch target size */
+  --tap: 2.75rem;
 }
 
 *,
@@ -19,6 +22,7 @@
 
 body {
   min-height: 100vh;
+  min-height: 100dvh;
   color: var(--color-primary);
   background-color: var(--color-background);
   line-height: 1.6;
@@ -40,6 +44,14 @@ textarea {
   background-color: var(--color-secondary);
   border: none;
   padding: 0.5rem;
+}
+
+/* No grey tap flash, no double-tap-zoom delay. */
+button,
+label,
+a {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 :focus-visible {

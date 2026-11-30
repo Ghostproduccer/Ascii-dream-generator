@@ -14,11 +14,22 @@ const model = defineModel({ type: Boolean, default: false });
 
 <style scoped>
 .invert-toggle {
-  margin-top: 1rem;
   display: flex;
   align-items: center;
   gap: 0.5rem;
   cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .invert-toggle {
+    min-height: var(--tap);
+  }
+}
+
+@media (min-width: 900px) and (min-height: 600px) {
+  .invert-toggle {
+    margin-top: 1rem;
+  }
 }
 
 .label-text {

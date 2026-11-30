@@ -36,12 +36,21 @@ const displayValue = computed({
 </template>
 
 <style scoped>
+/* Mobile: label and value share a row to save height in the drawer. */
 .container {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "label value"
+    "input input";
+  align-items: center;
   width: 100%;
 }
+label {
+  grid-area: label;
+}
 .slider {
+  grid-area: input;
   width: 100%;
   height: 6px;
   accent-color: var(--color-muted);
@@ -49,8 +58,29 @@ const displayValue = computed({
   cursor: pointer;
 }
 .value {
+  grid-area: value;
   text-align: right;
   font-size: 0.9rem;
   color: var(--color-primary);
+}
+
+/* Bigger hit area for fingers; the native track stays thin. */
+@media (pointer: coarse) {
+  .slider {
+    height: var(--tap);
+    padding-block: 0;
+  }
+}
+
+/* Desktop: label, slider and value stacked, as before. */
+@media (min-width: 900px) and (min-height: 600px) {
+  .container {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "label"
+      "input"
+      "value";
+    align-items: stretch;
+  }
 }
 </style>
