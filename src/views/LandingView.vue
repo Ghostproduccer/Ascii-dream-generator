@@ -1,10 +1,10 @@
 <script setup>
+import { ref } from "vue";
+import { useRouter } from "vue-router";
 import AsciiAnimationComponent from "@/components/AsciiAnimationComponent.vue";
 import AsciiBackground from "@/components/AsciiBackground.vue";
 import ButtonComponent from "@/components/ButtonComponent.vue";
-import { useRouter } from "vue-router";
-import { useImageStore } from "@/stores/imageStore.js";
-import { ref } from "vue";
+import { useGeneratorStore } from "@/stores/generatorStore";
 
 const frames = [
   `   ▄▀▀▀▄▄▄▄▄▄▄▀▀▀▄
@@ -33,24 +33,16 @@ const frames = [
 ];
 
 const router = useRouter();
-const { setImage } = useImageStore();
-
+const store = useGeneratorStore();
 const fileInput = ref(null);
 
-const handleClickUpload = () => {
-  fileInput.value?.click();
-};
+const handleClickUpload = () => fileInput.value?.click();
 
 const handleFileSelect = (event) => {
   const file = event.target.files?.[0];
-  if (file) {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      setImage(e.target.result);
-      router.push("/generate");
-    };
-    reader.readAsDataURL(file);
-  }
+  if (!file) return;
+  store.setImageFile(file);
+  router.push("/generate");
 };
 </script>
 
@@ -65,12 +57,7 @@ const handleFileSelect = (event) => {
     <ButtonComponent variant="primary" size="md" @click="handleClickUpload">
       Upload
     </ButtonComponent>
-    <input
-      ref="fileInput"
-      type="file"
-      accept="image/*"
-      @change="handleFileSelect"
-    />
+    <input ref="fileInput" type="file" accept="image/*" @change="handleFileSelect" />
   </div>
 </template>
 

@@ -1,0 +1,18 @@
+import { defineStore } from "pinia";
+import { ref } from "vue";
+import { DEFAULT_SETTINGS } from "@/constants";
+
+export const useGeneratorStore = defineStore("generator", () => {
+  const imageUrl = ref(null);
+  const brightnessThreshold = ref(DEFAULT_SETTINGS.brightnessThreshold);
+  const invert = ref(DEFAULT_SETTINGS.invert);
+  const charSize = ref(DEFAULT_SETTINGS.charSize);
+  const charSet = ref(DEFAULT_SETTINGS.charSet);
+
+  function setImageFile(file) {
+    if (imageUrl.value) URL.revokeObjectURL(imageUrl.value);
+    imageUrl.value = URL.createObjectURL(file);
+  }
+
+  return { imageUrl, brightnessThreshold, invert, charSize, charSet, setImageFile };
+});

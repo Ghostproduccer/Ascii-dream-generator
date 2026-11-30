@@ -1,13 +1,10 @@
 <script setup>
-import { ref, onMounted, onBeforeUnmount, nextTick, watch } from "vue";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import p5 from "p5";
+import { CANVAS_SIZE, FONT_URL } from "@/constants";
+import { brightnessToChar, buildSvg, computeGrid, getBrightness } from "@/utils/ascii";
+import { downloadBlob, downloadUrl } from "@/utils/download";
 
-const canvasContainer = ref(null);
-const CANVAS_SIZE = 700;
-const asciiSvg = ref(null);
-const asciiText = ref(null);
-
-// Props
 const props = defineProps({
   image: { type: String, default: null },
   brightnessThreshold: { type: Number, required: true },
@@ -15,271 +12,121 @@ const props = defineProps({
   charSize: { type: Number, default: 10 },
   charSet: { type: String, default: "@%#*+=-:. " },
 });
-defineExpose({
-  asciiSvg,
-});
 
-let asciiSketch = null;
-let mainImage = null;
+const canvasContainer = ref(null);
 
-const escapeXML = (str) => {
-  return str.replace(/[<>&'"]/g, (char) => {
-    switch (char) {
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case "&":
-        return "&amp;";
-      case "'":
-        return "&apos;";
-      case '"':
-        return "&quot;";
-      default:
-        return char;
+// Not reactive on purpose: large data the template never renders.
+let sketch = null;
+let sourceImage = null;
+let lastRender = null;
+
+const render = (p) => {
+  const { charSize, charSet, invert } = props;
+  const maxThreshold = props.brightnessThreshold || 255;
+  const { cols, rows, tileW, tileH } = computeGrid(p.width, p.height, charSize);
+
+  p.background(0);
+  p.textSize(charSize);
+  p.fill(255);
+
+  const lines = [];
+  for (let row = 0; row < rows; row++) {
+    const y = row * tileH + tileH / 2;
+    let line = "";
+    for (let col = 0; col < cols; col++) {
+      const brightness = getBrightness(sourceImage, col, row, cols, rows);
+      const char = brightnessToChar(brightness, charSet, maxThreshold, invert);
+      p.text(char, col * tileW + tileW / 2, y);
+      line += char;
     }
-  });
+    lines.push(line);
+  }
+
+  lastRender = { lines, width: p.width, height: p.height, charSize, tileW, tileH };
 };
 
-const sketch = (p) => {
-  let cols, rows, tileW, tileH;
-  let font = null;
-
+const createSketch = (p) => {
   p.setup = async () => {
-    if (!canvasContainer.value) return;
-
     p.createCanvas(CANVAS_SIZE, CANVAS_SIZE).parent(canvasContainer.value);
-
     try {
-      font = await p.loadFont(
-        "https://cdnjs.cloudflare.com/ajax/libs/topcoat/0.8.0/font/SourceCodePro-Bold.otf",
-      );
-      p.textFont(font);
+      p.textFont(await p.loadFont(FONT_URL));
     } catch (e) {
       console.error("Font load error:", e);
     }
-
     p.textAlign(p.CENTER, p.CENTER);
     p.noLoop();
     p.background(0);
   };
 
-  const renderASCII = () => {
-    if (!props.image || !mainImage) return;
-
-    tileW = props.charSize;
-    tileH = props.charSize;
-    cols = Math.floor(p.width / tileW);
-    rows = Math.floor(p.height / tileH);
-
-    p.background(0);
-    p.textSize(props.charSize);
-    p.fill(255);
-
-    const charSet = props.charSet;
-    const maxThreshold = Number(props.brightnessThreshold) || 255;
-
-    mainImage.loadPixels();
-
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) {
-        const px = Math.floor((x * mainImage.width) / cols);
-        const py = Math.floor((y * mainImage.height) / rows);
-        const idx = 4 * (py * mainImage.width + px);
-
-        const r = mainImage.pixels[idx];
-        const g = mainImage.pixels[idx + 1];
-        const b = mainImage.pixels[idx + 2];
-        const bright = (r + g + b) / 3;
-
-        const index = Math.floor(
-          p.map(
-            bright,
-            0,
-            maxThreshold,
-            props.invert ? charSet.length - 1 : 0,
-            props.invert ? 0 : charSet.length - 1,
-          ),
-        );
-
-        const c = charSet.charAt(
-          Math.max(0, Math.min(charSet.length - 1, index)),
-        );
-
-        const xPos = x * tileW + tileW / 2;
-        const yPos = y * tileH + tileH / 2;
-
-        p.text(c, xPos, yPos);
-      }
-    }
-    // Heavy generation debounced
-    debouncedGenerateOutputs();
+  p.draw = () => {
+    if (sourceImage) render(p);
   };
-
-  let debounceTimer = null;
-  const debouncedGenerateOutputs = () => {
-    if (debounceTimer) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(generateOutputs, 250);
-  };
-
-  const generateOutputs = () => {
-    if (!props.image || !mainImage) return;
-
-    const fontURL =
-      "https://cdnjs.cloudflare.com/ajax/libs/topcoat/0.8.0/font/SourceCodePro-Bold.otf";
-
-    const svgLines = [
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${p.width}" height="${p.height}">`,
-      `  <style>`,
-      `    @font-face {`,
-      `      font-family: 'SourceCodePro-ASCII';`,
-      `      src: url('${fontURL}');`,
-      `      font-weight: bold;`,
-      `    }`,
-      `  </style>`,
-      `  <g font-family="'SourceCodePro-ASCII', 'Source Code Pro', monospace" font-weight="bold" font-size="${props.charSize}px" fill="white" text-anchor="middle" dominant-baseline="middle">`,
-    ];
-
-    let asciiLines = [];
-    const charSet = props.charSet;
-    const maxThreshold = Number(props.brightnessThreshold) || 255;
-
-    for (let y = 0; y < rows; y++) {
-      let line = "";
-      for (let x = 0; x < cols; x++) {
-        const px = Math.floor((x * mainImage.width) / cols);
-        const py = Math.floor((y * mainImage.height) / rows);
-        const idx = 4 * (py * mainImage.width + px);
-
-        const r = mainImage.pixels[idx];
-        const g = mainImage.pixels[idx + 1];
-        const b = mainImage.pixels[idx + 2];
-        const bright = (r + g + b) / 3;
-
-        const index = Math.floor(
-          p.map(
-            bright,
-            0,
-            maxThreshold,
-            props.invert ? charSet.length - 1 : 0,
-            props.invert ? 0 : charSet.length - 1,
-          ),
-        );
-
-        const c = charSet.charAt(
-          Math.max(0, Math.min(charSet.length - 1, index)),
-        );
-
-        line += c;
-
-        const xPos = x * tileW + tileW / 2;
-        const yPos = y * tileH + tileH / 2;
-        const safeChar = escapeXML(c);
-        svgLines.push(`<text x="${xPos}" y="${yPos}">${safeChar}</text>`);
-      }
-      asciiLines.push(line);
-    }
-
-    svgLines.push(`</g>`);
-    svgLines.push(`</svg>`);
-
-    asciiSvg.value = svgLines.join("\n");
-    asciiText.value = asciiLines.join("\n");
-  };
-
-  p.draw = renderASCII;
-
 };
 
-// File handler
-function onFileChange(event) {
-  const file = event.target.files[0];
-  if (!file) return;
-
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    if (asciiSketch) {
-      asciiSketch.loadImage(e.target.result, (img) => {
-        mainImage = img;
-        mainImage.resize(CANVAS_SIZE, CANVAS_SIZE);
-        asciiSketch.redraw();
-      });
-    }
-  };
-  reader.readAsDataURL(file);
+async function loadSourceImage(url) {
+  if (!sketch || !url) return;
+  try {
+    const img = await sketch.loadImage(url);
+    // Unmounted, or a newer image was chosen while this one loaded.
+    if (!sketch || url !== props.image) return;
+    img.resize(CANVAS_SIZE, CANVAS_SIZE);
+    img.loadPixels();
+    sourceImage = img;
+    // No-op before setup finishes; p5's first draw after setup renders it instead.
+    sketch.redraw();
+  } catch (e) {
+    console.error("Image load error:", e);
+  }
 }
 
-onMounted(() => {
-  nextTick(() => {
-    asciiSketch = new p5(sketch);
+function download(format) {
+  if (!lastRender) return;
 
-    if (props.image) {
-      asciiSketch.loadImage(props.image, (img) => {
-        mainImage = img;
-        mainImage.resize(CANVAS_SIZE, CANVAS_SIZE);
-        asciiSketch.redraw();
-      });
+  switch (format) {
+    case "svg":
+      downloadBlob(buildSvg(lastRender), "image/svg+xml", "ascii-dream.svg");
+      break;
+    case "txt":
+      downloadBlob(lastRender.lines.join("\n"), "text/plain", "ascii-dream.txt");
+      break;
+    case "png":
+    case "jpg": {
+      const canvas = canvasContainer.value?.querySelector("canvas");
+      if (!canvas) return;
+      const mime = format === "jpg" ? "image/jpeg" : "image/png";
+      downloadUrl(canvas.toDataURL(mime, 0.9), `ascii-dream.${format}`);
+      break;
     }
-  });
+  }
+}
+
+defineExpose({ download });
+
+onMounted(() => {
+  sketch = new p5(createSketch);
+  loadSourceImage(props.image);
 });
 
 onBeforeUnmount(() => {
-  asciiSketch?.remove();
+  sketch?.remove();
+  sketch = null;
 });
 
-// Watchers
-const refreshSketch = () => {
-  if (asciiSketch && mainImage) asciiSketch.redraw();
-};
-
-watch(() => props.brightnessThreshold, refreshSketch);
-watch(() => props.invert, refreshSketch);
-watch(() => props.charSize, refreshSketch);
-watch(() => props.charSet, refreshSketch);
+watch(() => props.image, loadSourceImage);
+watch(
+  () => [props.brightnessThreshold, props.invert, props.charSize, props.charSet],
+  () => sketch?.redraw(),
+);
 </script>
 
 <template>
-  <div class="wrapper">
-    <div ref="canvasContainer" class="canvas-container"></div>
-    <label for="file-upload" class="custom-file-upload">Choose an image</label>
-    <input
-      id="file-upload"
-      type="file"
-      accept="image/*"
-      @change="onFileChange"
-      class="custom-input"
-    />
-  </div>
+  <div ref="canvasContainer" class="canvas-container"></div>
 </template>
 
 <style scoped>
-.wrapper {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1rem;
-}
-
 .canvas-container {
   border: 1px solid var(--color-muted);
   padding: 0.5rem;
   background-color: #000;
-}
-
-input[type="file"] {
-  display: none;
-}
-
-.custom-file-upload {
-  border: 1px solid var(--color-primary);
-  padding: 0.4rem 1rem;
-  cursor: pointer;
-  display: inline-block;
-}
-
-.custom-file-upload:hover {
-  color: var(--color-background);
-  font-weight: bold;
-  background: var(--color-muted);
 }
 </style>

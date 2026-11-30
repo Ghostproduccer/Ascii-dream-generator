@@ -1,19 +1,15 @@
 <script setup>
-const model = defineModel()
-
-const toggle = () => {
-  model.value = !model.value
-}
+const model = defineModel({ type: Boolean, default: false });
 </script>
 
 <template>
-  <div class="invert-toggle">
-    <label class="switch">
-      <input type="checkbox" :checked="model" @change="toggle" />
+  <label class="invert-toggle">
+    <span class="switch">
+      <input v-model="model" type="checkbox" />
       <span class="slider"></span>
-    </label>
+    </span>
     <span class="label-text">Invert</span>
-  </div>
+  </label>
 </template>
 
 <style scoped>
@@ -22,6 +18,7 @@ const toggle = () => {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  cursor: pointer;
 }
 
 .label-text {
@@ -44,29 +41,30 @@ const toggle = () => {
 
 .slider {
   position: absolute;
-  cursor: pointer;
-  top: 0; left: 0;
-  right: 0; bottom: 0;
+  inset: 0;
   background-color: var(--color-secondary);
   transition: 0.4s;
   border-radius: 22px;
 }
 
-.slider:before {
+.slider::before {
   position: absolute;
   content: "";
-  height: 16px; width: 16px;
-  left: 3px; bottom: 3px;
+  height: 16px;
+  width: 16px;
+  left: 3px;
+  bottom: 3px;
   background-color: var(--color-primary);
   transition: 0.4s;
   border-radius: 50%;
 }
 
-input:checked + .slider {
-  background-color: var(--color-secondary);
+input:checked + .slider::before {
+  transform: translateX(18px);
 }
 
-input:checked + .slider:before {
-  transform: translateX(18px);
+input:focus-visible + .slider {
+  outline: 1px solid var(--color-primary);
+  outline-offset: 2px;
 }
 </style>
