@@ -24,7 +24,8 @@ export const CHARSETS = [
 ];
 
 export const THRESHOLD_RANGE = { min: 10, max: 255 };
-export const CHAR_SIZE_RANGE = { min: 6, max: 20 };
+// Character size in px. min = finest detail (right end of the Definition slider).
+export const CHAR_SIZE_RANGE = { min: 6, max: 40 };
 
 export const DEFAULT_SETTINGS = {
   brightnessThreshold: 200,

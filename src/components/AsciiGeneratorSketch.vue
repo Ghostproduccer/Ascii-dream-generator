@@ -4,6 +4,7 @@ import p5 from "p5";
 import { CANVAS_SIZE, FONT_URL, PIXEL_DENSITY } from "@/constants";
 import { brightnessToChar, buildSvg, computeGrid, getBrightness } from "@/utils/ascii";
 import { dataUrlToBlob, saveFile } from "@/utils/download";
+import { usePinchZoom } from "@/composables/usePinchZoom";
 
 const props = defineProps({
   image: { type: String, default: null },
@@ -14,6 +15,8 @@ const props = defineProps({
 });
 
 const canvasContainer = ref(null);
+const viewport = ref(null);
+const { scale: zoom, reset: resetZoom } = usePinchZoom(viewport);
 
 // Not reactive on purpose: large data the template never renders.
 let sketch = null;
@@ -53,7 +56,7 @@ const render = (p) => {
 const createSketch = (p) => {
   p.setup = async () => {
     p.pixelDensity(PIXEL_DENSITY);
-    p.createCanvas(CANVAS_SIZE, CANVAS_SIZE).parent(canvasContainer.value);
+    p.createCanvas(CANVAS_SIZE, CANVAS_SIZE).parent(viewport.value);
     try {
       p.textFont(await p.loadFont(FONT_URL));
     } catch (e) {
@@ -78,6 +81,7 @@ async function loadSourceImage(url) {
     img.resize(CANVAS_SIZE, CANVAS_SIZE);
     img.loadPixels();
     sourceImage = img;
+    resetZoom();
     // No-op before setup finishes; p5's first draw after setup renders it instead.
     sketch.redraw();
   } catch (e) {
@@ -153,23 +157,56 @@ watch(
 </script>
 
 <template>
-  <div ref="canvasContainer" class="canvas-container"></div>
+  <div ref="canvasContainer" class="canvas-container">
+    <!-- p5 puts the canvas in here; it clips the canvas while zoomed. -->
+    <div ref="viewport" class="viewport" :class="{ zoomed: zoom > 1 }"></div>
+  </div>
 </template>
 
 <style scoped>
+/* Mobile (base): the canvas runs edge to edge, nothing around it. */
 .canvas-container {
   width: 100%;
-  /* Never larger than the canvas's real size (+ padding and border). */
-  max-width: calc(v-bind(canvasCssSize) + 1rem + 2px);
-  border: 1px solid var(--color-muted);
-  padding: 0.5rem;
   background-color: #000;
 }
 
+.viewport {
+  overflow: hidden;
+  /* Pinch and pan are handled in JS. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .viewport {
+    cursor: zoom-in;
+  }
+  .viewport.zoomed {
+    cursor: grab;
+  }
+  .viewport.zoomed:active {
+    cursor: grabbing;
+  }
+}
+
 /* !important beats the inline width/height p5 sets on the canvas. */
-.canvas-container :deep(canvas) {
+.viewport :deep(canvas) {
   display: block;
   width: 100% !important;
   height: auto !important;
+  will-change: transform;
+}
+
+/* Side panels (landscape phone, desktop): the framed canvas, as before. */
+@media (orientation: landscape) and (max-height: 599px),
+  (min-width: 900px) and (min-height: 600px) {
+  .canvas-container {
+    /* Never larger than the canvas's real size (+ padding and border). */
+    max-width: calc(v-bind(canvasCssSize) + 1rem + 2px);
+    border: 1px solid var(--color-muted);
+    padding: 0.5rem;
+  }
 }
 </style>

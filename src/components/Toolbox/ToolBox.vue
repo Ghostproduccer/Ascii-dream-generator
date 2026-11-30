@@ -15,8 +15,13 @@ import DropdownMenu from "./DropdownMenu.vue";
 import InvertToggle from "./InvertToggle.vue";
 import SliderComponent from "./SliderComponent.vue";
 
-// Vertical drag (px) on the drawer bar that counts as a swipe rather than a tap.
-const SWIPE_THRESHOLD = 30;
+// Movement (px) before a press on the drawer bar becomes a drag instead of a tap.
+const DRAG_SLOP = 6;
+// Release speed (px/ms) that decides the direction regardless of position.
+const FLING_VELOCITY = 0.4;
+// Matches the 50dvh cap on the open drawer in the CSS.
+const MAX_OPEN_RATIO = 0.5;
+const SETTLE_MS = 300;
 
 const emit = defineEmits(["download"]);
 
@@ -37,35 +42,106 @@ onMounted(() => {
 // Closed drawer: keep its controls out of the tab order and accessibility tree.
 const bodyHidden = computed(() => !open.value && !isPanel.value);
 
-let startY = null;
+// ---- Drawer drag: the sheet follows the finger, then settles open or closed ----
+const body = ref(null);
+let drag = null;
 let swiped = false;
+let settleTimer = null;
 
-const onPointerUp = (event) => {
-  if (startY === null) return;
-  const deltaY = event.clientY - startY;
-  startY = null;
-  if (Math.abs(deltaY) > SWIPE_THRESHOLD) {
-    open.value = deltaY < 0; // up opens, down closes
-    swiped = true; // the click that may follow must not toggle it back
-  }
+const openHeight = () =>
+  Math.min(body.value.querySelector(".drawer-content").scrollHeight, innerHeight * MAX_OPEN_RATIO);
+
+// Inline styles override the CSS 0fr/1fr animation while dragging and settling.
+const setBodyStyle = (height, transition) => {
+  const style = body.value.style;
+  style.transition = transition;
+  style.gridTemplateRows = "1fr";
+  style.height = `${height}px`;
 };
 
-const onPointerCancel = () => (startY = null);
+const clearBodyStyle = () => {
+  const style = body.value?.style;
+  if (!style) return;
+  // Drop the inline height without the CSS row transition kicking in.
+  style.transition = "none";
+  style.gridTemplateRows = "";
+  style.height = "";
+  void body.value.offsetHeight;
+  style.transition = "";
+};
+
+const onPointerMove = (event) => {
+  if (!drag) return;
+  const dy = event.clientY - drag.startY;
+  if (!drag.moving) {
+    if (Math.abs(dy) < DRAG_SLOP) return;
+    drag.moving = true;
+    clearTimeout(settleTimer);
+  }
+  // Past either end the sheet resists, like a rubber band.
+  let height = drag.startHeight - dy;
+  if (height > drag.maxHeight) height = drag.maxHeight + (height - drag.maxHeight) * 0.2;
+  if (height < 0) height *= 0.2;
+  drag.height = Math.max(0, height);
+  setBodyStyle(drag.height, "none");
+
+  const dt = event.timeStamp - drag.lastTime;
+  if (dt > 0) {
+    const v = (event.clientY - drag.lastY) / dt;
+    drag.velocity = drag.velocity * 0.6 + v * 0.4;
+  }
+  drag.lastY = event.clientY;
+  drag.lastTime = event.timeStamp;
+};
 
 const removeWindowListeners = () => {
+  window.removeEventListener("pointermove", onPointerMove);
   window.removeEventListener("pointerup", onPointerUp);
-  window.removeEventListener("pointercancel", onPointerCancel);
+  window.removeEventListener("pointercancel", onPointerUp);
 };
+
+function onPointerUp(event) {
+  removeWindowListeners();
+  const current = drag;
+  drag = null;
+  if (!current?.moving) return; // a tap: the click handler toggles
+
+  swiped = true; // the click that may follow must not toggle it back
+  // Stale velocity if the finger rested before lifting.
+  const velocity = event.timeStamp - current.lastTime > 100 ? 0 : current.velocity;
+  const next =
+    Math.abs(velocity) > FLING_VELOCITY ? velocity < 0 : current.height > current.maxHeight / 2;
+
+  open.value = next;
+  setBodyStyle(
+    next ? current.maxHeight : 0,
+    `height ${SETTLE_MS}ms cubic-bezier(0.2, 0.9, 0.1, 1)`,
+  );
+  settleTimer = setTimeout(clearBodyStyle, SETTLE_MS + 20);
+}
 
 const onPointerDown = (event) => {
   swiped = false;
   // The Save menu handles its own taps.
-  if (event.target.closest(".save-menu")) return;
-  startY = event.clientY;
-  // On window, so a swipe that ends outside the bar still counts.
+  if (isPanel.value || event.target.closest(".save-menu")) return;
+  const maxHeight = openHeight();
+  // Starts from where the sheet is right now (it may still be settling).
+  const startHeight = body.value.getBoundingClientRect().height;
+  drag = {
+    startY: event.clientY,
+    startHeight,
+    maxHeight,
+    height: startHeight,
+    lastY: event.clientY,
+    lastTime: event.timeStamp,
+    velocity: 0,
+    moving: false,
+  };
+  // On window, so a drag that leaves the bar keeps working.
   removeWindowListeners();
-  window.addEventListener("pointerup", onPointerUp, { once: true });
-  window.addEventListener("pointercancel", onPointerCancel, { once: true });
+  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointerup", onPointerUp);
+  window.addEventListener("pointercancel", onPointerUp);
 };
 
 const onToggleClick = () => {
@@ -73,12 +149,15 @@ const onToggleClick = () => {
     swiped = false;
     return;
   }
+  clearTimeout(settleTimer);
+  clearBodyStyle();
   open.value = !open.value;
 };
 
 onBeforeUnmount(() => {
   panelQuery?.removeEventListener("change", syncPanel);
   removeWindowListeners();
+  clearTimeout(settleTimer);
 });
 </script>
 
@@ -106,7 +185,7 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <div id="toolbox-body" class="drawer-body" :inert="bodyHidden">
+    <div id="toolbox-body" ref="body" class="drawer-body" :inert="bodyHidden">
       <div class="drawer-inner">
         <div class="drawer-content">
           <!-- Desktop only; mobile shows the logo in the page header -->

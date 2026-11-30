@@ -1,7 +1,6 @@
 <script setup>
 import { ref } from "vue";
 import { storeToRefs } from "pinia";
-import asciiDreams from "@/assets/images/asciiDreams.svg";
 import AsciiGeneratorSketch from "@/components/AsciiGeneratorSketch.vue";
 import ToolBox from "@/components/Toolbox/ToolBox.vue";
 import { useGeneratorStore } from "@/stores/generatorStore";
@@ -21,11 +20,6 @@ const onDownload = (format) => sketchRef.value?.download(format);
 
 <template>
   <main class="layout">
-    <!-- Mobile only; desktop shows the logo inside the toolbox -->
-    <header class="mobile-header">
-      <img class="mobile-logo" :src="asciiDreams" alt="ASCII Dreams Logo" />
-    </header>
-
     <div class="stage">
       <div class="canvas">
         <AsciiGeneratorSketch
@@ -67,19 +61,6 @@ const onDownload = (format) => sketchRef.value?.download(format);
   overscroll-behavior: none;
 }
 
-.mobile-header {
-  flex: none;
-  display: flex;
-  justify-content: center;
-  padding: calc(0.75rem + env(safe-area-inset-top)) 1rem 0;
-}
-
-.mobile-logo {
-  height: 2rem;
-  width: auto;
-  opacity: 0.8;
-}
-
 /* Takes all the height left; the canvas fits inside it as a square. When the
    drawer opens, this shrinks and the canvas scales down instead of being covered. */
 .stage {
@@ -88,10 +69,13 @@ const onDownload = (format) => sketchRef.value?.download(format);
   container-type: size;
   display: grid;
   place-items: center;
+  /* Clear of the notch / status bar; the drawer handles the bottom inset. */
+  padding-top: env(safe-area-inset-top);
 }
 
+/* Edge to edge: the image gets every pixel the screen can spare. */
 .canvas {
-  width: max(0px, calc(min(100cqw, 100cqh) - 2rem));
+  width: min(100cqw, 100cqh);
 }
 
 .toolbox-slot {
@@ -147,8 +131,8 @@ const onDownload = (format) => sketchRef.value?.download(format);
     flex-direction: row;
   }
 
-  .mobile-header {
-    display: none;
+  .canvas {
+    width: max(0px, calc(min(100cqw, 100cqh) - 2rem));
   }
 
   .toolbox-slot {
@@ -169,7 +153,6 @@ const onDownload = (format) => sketchRef.value?.download(format);
     overscroll-behavior: auto;
   }
 
-  .mobile-header,
   .mobile-upload {
     display: none;
   }
