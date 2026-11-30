@@ -19,8 +19,6 @@ import SliderComponent from "./SliderComponent.vue";
 const DRAG_SLOP = 6;
 // Release speed (px/ms) that decides the direction regardless of position.
 const FLING_VELOCITY = 0.4;
-// Matches the 50dvh cap on the open drawer in the CSS.
-const MAX_OPEN_RATIO = 0.5;
 const SETTLE_MS = 300;
 
 const emit = defineEmits(["download"]);
@@ -48,8 +46,10 @@ let drag = null;
 let swiped = false;
 let settleTimer = null;
 
+// The cap lives in CSS (--drawer-max); the probe element resolves it to px.
+const maxProbe = ref(null);
 const openHeight = () =>
-  Math.min(body.value.querySelector(".drawer-content").scrollHeight, innerHeight * MAX_OPEN_RATIO);
+  Math.min(body.value.querySelector(".drawer-content").scrollHeight, maxProbe.value.offsetHeight);
 
 // Inline styles override the CSS 0fr/1fr animation while dragging and settling.
 const setBodyStyle = (height, transition) => {
@@ -164,6 +164,7 @@ onBeforeUnmount(() => {
 <template>
   <section class="toolbox" :class="{ open }" aria-label="Controls">
     <!-- Mobile only -->
+    <span ref="maxProbe" class="max-probe" aria-hidden="true"></span>
     <div class="drawer-bar" @pointerdown="onPointerDown">
       <span class="grip" aria-hidden="true">═══</span>
       <button
@@ -208,7 +209,8 @@ onBeforeUnmount(() => {
             inverted
           />
 
-          <CharSelect v-model="charSet" />
+          <!-- In the drawer it opens upwards, over the canvas, like the Save menu. -->
+          <CharSelect v-model="charSet" :placement="isPanel ? 'down' : 'up'" />
           <InvertToggle v-model="invert" />
 
           <slot name="actions" />
@@ -230,11 +232,27 @@ onBeforeUnmount(() => {
 <style scoped>
 /* ---------- Mobile (base): bottom drawer ---------- */
 .toolbox {
+  /* Open drawer height: whatever is left below a full-width square canvas
+     (screen - square - notch - this bar and its paddings/borders), so the
+     canvas never shrinks. Short screens still get a usable 8rem. */
+  --drawer-max: max(
+    8rem,
+    calc(100dvh - 100vw - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 4.5rem - 3px)
+  );
+  position: relative;
   color: var(--color-primary);
   background-color: var(--color-background);
   border-top: 1px solid var(--color-muted);
   padding: 0 calc(1rem + env(safe-area-inset-right)) calc(0.75rem + env(safe-area-inset-bottom))
     calc(1rem + env(safe-area-inset-left));
+}
+
+.max-probe {
+  position: absolute;
+  width: 0;
+  height: var(--drawer-max);
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .drawer-bar {
@@ -300,7 +318,7 @@ onBeforeUnmount(() => {
 }
 
 .open .drawer-inner {
-  max-height: 50dvh;
+  max-height: var(--drawer-max);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -320,7 +338,7 @@ onBeforeUnmount(() => {
 
 /* Inside the scrollable drawer an absolute list would be clipped: open it in place. */
 @media not all and (min-width: 900px) and (min-height: 600px) {
-  .drawer-content :deep(.dropdown-list) {
+  .drawer-content :deep(.dropdown-list--down) {
     position: static;
     width: auto;
     border: none;
