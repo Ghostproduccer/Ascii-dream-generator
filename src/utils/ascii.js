@@ -18,11 +18,12 @@ export const getBrightness = (img, col, row, cols, rows) => {
   return (img.pixels[idx] + img.pixels[idx + 1] + img.pixels[idx + 2]) / 3;
 };
 
+// Splits [0, maxThreshold] into charSet.length equal buckets, one per char.
 export const brightnessToChar = (brightness, charSet, maxThreshold, invert) => {
-  const lastIndex = charSet.length - 1;
-  const ratio = Math.min(brightness / maxThreshold, 1);
-  const index = Math.floor(lastIndex * (invert ? 1 - ratio : ratio));
-  return charSet.charAt(Math.max(0, Math.min(lastIndex, index)));
+  const count = charSet.length;
+  const ratio = Math.min(Math.max(brightness / maxThreshold, 0), 1);
+  const index = Math.min(count - 1, Math.floor(ratio * count));
+  return charSet.charAt(invert ? count - 1 - index : index);
 };
 
 export const computeGrid = (width, height, charSize) => {

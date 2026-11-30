@@ -32,6 +32,19 @@ describe("brightnessToChar", () => {
     expect(brightnessToChar(255, charSet, 255, true)).toBe("@");
   });
 
+  it("gives every char an equal share of the brightness range", () => {
+    const counts = (invert) => {
+      const result = {};
+      for (let b = 0; b < 100; b++) {
+        const char = brightnessToChar(b, "abcd", 100, invert);
+        result[char] = (result[char] ?? 0) + 1;
+      }
+      return result;
+    };
+    expect(counts(false)).toEqual({ a: 25, b: 25, c: 25, d: 25 });
+    expect(counts(true)).toEqual({ a: 25, b: 25, c: 25, d: 25 });
+  });
+
   it("clamps brightness above the threshold", () => {
     expect(brightnessToChar(250, charSet, 100, false)).toBe(" ");
     expect(brightnessToChar(250, charSet, 100, true)).toBe("@");
