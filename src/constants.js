@@ -1,4 +1,7 @@
 export const CANVAS_SIZE = 700;
+// Fixed instead of the screen's devicePixelRatio, so PNG/JPG exports are
+// CANVAS_SIZE * PIXEL_DENSITY px on every machine.
+export const PIXEL_DENSITY = 2;
 
 export const FONT_URL =
   "https://cdnjs.cloudflare.com/ajax/libs/topcoat/0.8.0/font/SourceCodePro-Bold.otf";

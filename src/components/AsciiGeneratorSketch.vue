@@ -1,7 +1,7 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import p5 from "p5";
-import { CANVAS_SIZE, FONT_URL } from "@/constants";
+import { CANVAS_SIZE, FONT_URL, PIXEL_DENSITY } from "@/constants";
 import { brightnessToChar, buildSvg, computeGrid, getBrightness } from "@/utils/ascii";
 import { downloadBlob, downloadUrl } from "@/utils/download";
 
@@ -47,6 +47,7 @@ const render = (p) => {
 
 const createSketch = (p) => {
   p.setup = async () => {
+    p.pixelDensity(PIXEL_DENSITY);
     p.createCanvas(CANVAS_SIZE, CANVAS_SIZE).parent(canvasContainer.value);
     try {
       p.textFont(await p.loadFont(FONT_URL));
