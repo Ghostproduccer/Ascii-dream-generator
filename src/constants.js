@@ -35,11 +35,26 @@ export const DEFAULT_SETTINGS = {
   charSize: 10,
   charSet: CHARSETS[0].value,
   glitch: 0,
+  animate: false,
 };
+
+// Animate: the glitch cycles through ANIMATION_FRAMES patterns, one every
+// ANIMATION_INTERVAL ms. A video records exactly one loop, so it repeats seamlessly.
+export const ANIMATION_INTERVAL = 150; // ms
+export const ANIMATION_FRAMES = 12;
+export const VIDEO_FPS = 30;
+// First supported wins: MP4 shares best (iOS Photos); WebM elsewhere.
+export const VIDEO_TYPES = [
+  "video/mp4;codecs=avc1",
+  "video/mp4",
+  "video/webm;codecs=vp9",
+  "video/webm",
+];
 
 export const DOWNLOAD_FORMATS = [
   { name: "PNG", value: "png" },
   { name: "JPG", value: "jpg" },
   { name: "SVG", value: "svg" },
   { name: "TXT", value: "txt" },
+  { name: "Video", value: "video" },
 ];

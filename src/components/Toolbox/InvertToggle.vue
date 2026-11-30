@@ -1,4 +1,8 @@
 <script setup>
+defineProps({
+  label: { type: String, default: "Invert" },
+});
+
 const model = defineModel({ type: Boolean, default: false });
 </script>
 
@@ -8,7 +12,7 @@ const model = defineModel({ type: Boolean, default: false });
       <input v-model="model" type="checkbox" />
       <span class="slider"></span>
     </span>
-    <span class="label-text">Invert</span>
+    <span class="label-text">{{ label }}</span>
   </label>
 </template>
 

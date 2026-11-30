@@ -6,7 +6,8 @@ import ToolBox from "@/components/Toolbox/ToolBox.vue";
 import { useGeneratorStore } from "@/stores/generatorStore";
 
 const store = useGeneratorStore();
-const { imageUrl, brightnessThreshold, invert, charSize, charSet, glitch } = storeToRefs(store);
+const { imageUrl, brightnessThreshold, invert, charSize, charSet, glitch, animate } =
+  storeToRefs(store);
 const sketchRef = ref(null);
 
 const onFileChange = (event) => {
@@ -28,6 +29,7 @@ const onDownload = (format) => sketchRef.value?.download(format);
           :brightness-threshold="brightnessThreshold"
           :invert="invert"
           :glitch="glitch"
+          :animate="animate"
           :char-size="charSize"
           :char-set="charSet"
         />
@@ -39,7 +41,7 @@ const onDownload = (format) => sketchRef.value?.download(format);
     </div>
 
     <div class="toolbox-slot">
-      <ToolBox @download="onDownload">
+      <ToolBox :recording="sketchRef?.recording ?? false" @download="onDownload">
         <template #actions>
           <label class="custom-file-upload mobile-upload">
             New image

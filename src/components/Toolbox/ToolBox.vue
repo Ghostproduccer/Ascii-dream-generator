@@ -22,9 +22,15 @@ const DRAG_SLOP = 6;
 const FLING_VELOCITY = 0.4;
 const SETTLE_MS = 300;
 
+defineProps({
+  // A video is being recorded: the save menus say so.
+  recording: { type: Boolean, default: false },
+});
+
 const emit = defineEmits(["download"]);
 
-const { brightnessThreshold, invert, charSize, charSet, glitch } = storeToRefs(useGeneratorStore());
+const { brightnessThreshold, invert, charSize, charSet, glitch, animate } =
+  storeToRefs(useGeneratorStore());
 
 // Portrait phones: a bottom drawer. Desktop and landscape phones: an always-open panel.
 const open = ref(false);
@@ -180,7 +186,7 @@ onBeforeUnmount(() => {
       <DropdownMenu
         class="save-menu"
         :options="DOWNLOAD_FORMATS"
-        placeholder="Save ⬇"
+        :placeholder="recording ? 'Recording…' : 'Save ⬇'"
         label="Save"
         placement="up"
         @select="emit('download', $event)"
@@ -221,6 +227,7 @@ onBeforeUnmount(() => {
           <CharSelect v-model="charSet" :placement="isPanel ? 'down' : 'up'" />
 
           <InvertToggle v-model="invert" />
+          <InvertToggle v-model="animate" label="Animate" />
 
           <slot name="actions" />
 
@@ -228,7 +235,7 @@ onBeforeUnmount(() => {
           <DropdownMenu
             class="desktop-download"
             :options="DOWNLOAD_FORMATS"
-            placeholder="Download ⬇"
+            :placeholder="recording ? 'Recording…' : 'Download ⬇'"
             label="Download"
             @select="emit('download', $event)"
           />

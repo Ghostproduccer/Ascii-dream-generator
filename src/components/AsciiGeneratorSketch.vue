@@ -1,7 +1,15 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import p5 from "p5";
-import { CANVAS_SIZE, FONT_URL, PIXEL_DENSITY } from "@/constants";
+import {
+  ANIMATION_FRAMES,
+  ANIMATION_INTERVAL,
+  CANVAS_SIZE,
+  FONT_URL,
+  PIXEL_DENSITY,
+  VIDEO_FPS,
+  VIDEO_TYPES,
+} from "@/constants";
 import { brightnessToChar, buildSvg, computeGrid, getBrightness } from "@/utils/ascii";
 import { dataUrlToBlob, saveFile } from "@/utils/download";
 import { glitchPixels } from "@/utils/glitch";
@@ -14,9 +22,12 @@ const props = defineProps({
   charSize: { type: Number, default: 10 },
   charSet: { type: String, default: "@%#*+=-:. " },
   glitch: { type: Number, default: 0 },
+  // Live glitch: the glitch pattern changes frame after frame, in a loop.
+  animate: { type: Boolean, default: false },
 });
 
 const canvasContainer = ref(null);
+const recording = ref(false);
 const viewport = ref(null);
 const { scale: zoom, reset: resetZoom } = usePinchZoom(viewport);
 
@@ -28,6 +39,8 @@ let sourceImage = null; // what the ASCII is sampled from: baseImage, glitched
 let glitchDirty = false; // glitch amount changed; re-glitch before the next render
 let lastRender = null;
 let pendingFrame = null;
+let animationTimer = null;
+let animationFrame = 0; // 0 = the image's own pattern; 1.. = the live loop
 
 // The canvas keeps its fixed internal size (so exports are identical everywhere);
 // CSS only scales how big it looks.
@@ -105,7 +118,7 @@ function applyGlitch() {
   const { width, height, pixels } = baseImage;
   sourceImage =
     props.glitch > 0
-      ? { width, height, pixels: glitchPixels(pixels, width, height, props.glitch, glitchSeed) }
+      ? { width, height, pixels: glitchPixels(pixels, width, height, props.glitch, frameSeed()) }
       : baseImage;
 }
 
@@ -146,6 +159,8 @@ function buildExport(format) {
 }
 
 function download(format) {
+  if (format === "video") return recordVideo();
+
   // A settings change still waiting for its frame: render it now, synchronously
   // (p5's redraw() is async), so the export matches the current settings.
   // lastRender existing means setup (font, alignment) has already finished.
@@ -156,14 +171,79 @@ function download(format) {
   if (blob) saveFile(blob, `ascii-dream.${format}`);
 }
 
-defineExpose({ download });
+// ---- Animation: a loop of glitch patterns ----
+// Frame 0 is the still pattern, so switching Animate on or off doesn't jump.
+const frameSeed = () => (glitchSeed + animationFrame * 7919) >>> 0;
+
+function showFrame(frame) {
+  animationFrame = frame % ANIMATION_FRAMES;
+  glitchDirty = true;
+  scheduleRedraw();
+}
+
+function startAnimation() {
+  stopAnimation();
+  showFrame(0);
+  animationTimer = setInterval(() => showFrame(animationFrame + 1), ANIMATION_INTERVAL);
+}
+
+function stopAnimation() {
+  clearInterval(animationTimer);
+  animationTimer = null;
+}
+
+function endAnimation() {
+  stopAnimation();
+  showFrame(0);
+}
+
+// ---- Video: one full loop of the animation, recorded from the canvas ----
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function recordVideo() {
+  const canvas = canvasContainer.value?.querySelector("canvas");
+  if (recording.value || !lastRender || !canvas?.captureStream || !window.MediaRecorder) return;
+  const mimeType = VIDEO_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
+  if (!mimeType) return;
+
+  recording.value = true;
+  const stream = canvas.captureStream(VIDEO_FPS);
+  try {
+    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 8_000_000 });
+    const chunks = [];
+    recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
+    const stopped = new Promise((resolve) => (recorder.onstop = resolve));
+
+    recorder.start();
+    // From frame 0, after the recorder starts, so the loop is whole.
+    startAnimation();
+    await wait(ANIMATION_FRAMES * ANIMATION_INTERVAL);
+    recorder.stop();
+    await stopped;
+
+    const type = mimeType.split(";")[0];
+    const ext = type === "video/mp4" ? "mp4" : "webm";
+    saveFile(new Blob(chunks, { type }), `ascii-dream.${ext}`);
+  } catch (e) {
+    console.error("Video recording error:", e);
+  } finally {
+    stream.getTracks().forEach((track) => track.stop());
+    if (props.animate) startAnimation();
+    else endAnimation();
+    recording.value = false;
+  }
+}
+
+defineExpose({ download, recording });
 
 onMounted(() => {
+  if (props.animate) startAnimation();
   sketch = new p5(createSketch);
   loadSourceImage(props.image);
 });
 
 onBeforeUnmount(() => {
+  stopAnimation();
   cancelPendingRedraw();
   sketch?.remove();
   sketch = null;
@@ -171,6 +251,14 @@ onBeforeUnmount(() => {
 });
 
 watch(() => props.image, loadSourceImage);
+watch(
+  () => props.animate,
+  (on) => {
+    if (recording.value) return; // the recording restores the right state when it ends
+    if (on) startAnimation();
+    else endAnimation();
+  },
+);
 watch(
   () => props.glitch,
   () => {
