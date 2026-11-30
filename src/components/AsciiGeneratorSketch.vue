@@ -4,6 +4,7 @@ import p5 from "p5";
 import { CANVAS_SIZE, FONT_URL, PIXEL_DENSITY } from "@/constants";
 import { brightnessToChar, buildSvg, computeGrid, getBrightness } from "@/utils/ascii";
 import { dataUrlToBlob, saveFile } from "@/utils/download";
+import { glitchPixels } from "@/utils/glitch";
 import { usePinchZoom } from "@/composables/usePinchZoom";
 
 const props = defineProps({
@@ -12,6 +13,7 @@ const props = defineProps({
   invert: { type: Boolean, default: false },
   charSize: { type: Number, default: 10 },
   charSet: { type: String, default: "@%#*+=-:. " },
+  glitch: { type: Number, default: 0 },
 });
 
 const canvasContainer = ref(null);
@@ -20,7 +22,10 @@ const { scale: zoom, reset: resetZoom } = usePinchZoom(viewport);
 
 // Not reactive on purpose: large data the template never renders.
 let sketch = null;
-let sourceImage = null;
+let baseImage = null; // the loaded image, resized, untouched
+let glitchSeed = 0; // new random pattern for every image
+let sourceImage = null; // what the ASCII is sampled from: baseImage, glitched
+let glitchDirty = false; // glitch amount changed; re-glitch before the next render
 let lastRender = null;
 let pendingFrame = null;
 
@@ -29,6 +34,7 @@ let pendingFrame = null;
 const canvasCssSize = `${CANVAS_SIZE}px`;
 
 const render = (p) => {
+  if (glitchDirty) applyGlitch();
   const { charSize, charSet, invert } = props;
   const maxThreshold = props.brightnessThreshold || 255;
   const { cols, rows, tileW, tileH } = computeGrid(p.width, p.height, charSize);
@@ -80,13 +86,27 @@ async function loadSourceImage(url) {
     if (!sketch || url !== props.image) return;
     img.resize(CANVAS_SIZE, CANVAS_SIZE);
     img.loadPixels();
-    sourceImage = img;
+    baseImage = img;
+    glitchSeed = Math.floor(Math.random() * 2 ** 32);
+    applyGlitch();
     resetZoom();
     // No-op before setup finishes; p5's first draw after setup renders it instead.
     sketch.redraw();
   } catch (e) {
     console.error("Image load error:", e);
   }
+}
+
+// Corrupts the base image (not the ASCII), so the generation itself is unchanged.
+// Only reruns when the image or the glitch amount changes.
+function applyGlitch() {
+  glitchDirty = false;
+  if (!baseImage) return;
+  const { width, height, pixels } = baseImage;
+  sourceImage =
+    props.glitch > 0
+      ? { width, height, pixels: glitchPixels(pixels, width, height, props.glitch, glitchSeed) }
+      : baseImage;
 }
 
 // Slider drags fire many input events; render at most once per frame
@@ -147,9 +167,18 @@ onBeforeUnmount(() => {
   cancelPendingRedraw();
   sketch?.remove();
   sketch = null;
+  baseImage = sourceImage = null;
 });
 
 watch(() => props.image, loadSourceImage);
+watch(
+  () => props.glitch,
+  () => {
+    // Deferred to the render: a full glitch costs tens of ms, too much per input event.
+    glitchDirty = true;
+    scheduleRedraw();
+  },
+);
 watch(
   () => [props.brightnessThreshold, props.invert, props.charSize, props.charSet],
   scheduleRedraw,

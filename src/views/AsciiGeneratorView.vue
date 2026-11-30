@@ -6,7 +6,7 @@ import ToolBox from "@/components/Toolbox/ToolBox.vue";
 import { useGeneratorStore } from "@/stores/generatorStore";
 
 const store = useGeneratorStore();
-const { imageUrl, brightnessThreshold, invert, charSize, charSet } = storeToRefs(store);
+const { imageUrl, brightnessThreshold, invert, charSize, charSet, glitch } = storeToRefs(store);
 const sketchRef = ref(null);
 
 const onFileChange = (event) => {
@@ -27,6 +27,7 @@ const onDownload = (format) => sketchRef.value?.download(format);
           :image="imageUrl"
           :brightness-threshold="brightnessThreshold"
           :invert="invert"
+          :glitch="glitch"
           :char-size="charSize"
           :char-set="charSet"
         />

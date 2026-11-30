@@ -26,12 +26,15 @@ export const CHARSETS = [
 export const THRESHOLD_RANGE = { min: 10, max: 255 };
 // Character size in px. min = finest detail (right end of the Definition slider).
 export const CHAR_SIZE_RANGE = { min: 6, max: 40 };
+// 0 = off; 100 = many oversized chars.
+export const GLITCH_RANGE = { min: 0, max: 100 };
 
 export const DEFAULT_SETTINGS = {
   brightnessThreshold: 200,
   invert: false,
   charSize: 10,
   charSet: CHARSETS[0].value,
+  glitch: 0,
 };
 
 export const DOWNLOAD_FORMATS = [

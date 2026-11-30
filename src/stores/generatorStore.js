@@ -8,11 +8,12 @@ export const useGeneratorStore = defineStore("generator", () => {
   const invert = ref(DEFAULT_SETTINGS.invert);
   const charSize = ref(DEFAULT_SETTINGS.charSize);
   const charSet = ref(DEFAULT_SETTINGS.charSet);
+  const glitch = ref(DEFAULT_SETTINGS.glitch);
 
   function setImageFile(file) {
     if (imageUrl.value) URL.revokeObjectURL(imageUrl.value);
     imageUrl.value = URL.createObjectURL(file);
   }
 
-  return { imageUrl, brightnessThreshold, invert, charSize, charSet, setImageFile };
+  return { imageUrl, brightnessThreshold, invert, charSize, charSet, glitch, setImageFile };
 });

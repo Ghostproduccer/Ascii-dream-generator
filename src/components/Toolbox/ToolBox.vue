@@ -6,6 +6,7 @@ import {
   CHAR_SIZE_RANGE,
   DESKTOP_MEDIA_QUERY,
   DOWNLOAD_FORMATS,
+  GLITCH_RANGE,
   LANDSCAPE_PHONE_MEDIA_QUERY,
   THRESHOLD_RANGE,
 } from "@/constants";
@@ -23,7 +24,7 @@ const SETTLE_MS = 300;
 
 const emit = defineEmits(["download"]);
 
-const { brightnessThreshold, invert, charSize, charSet } = storeToRefs(useGeneratorStore());
+const { brightnessThreshold, invert, charSize, charSet, glitch } = storeToRefs(useGeneratorStore());
 
 // Portrait phones: a bottom drawer. Desktop and landscape phones: an always-open panel.
 const open = ref(false);
@@ -209,8 +210,16 @@ onBeforeUnmount(() => {
             inverted
           />
 
+          <SliderComponent
+            v-model="glitch"
+            label="Glitch"
+            :min="GLITCH_RANGE.min"
+            :max="GLITCH_RANGE.max"
+          />
+
           <!-- In the drawer it opens upwards, over the canvas, like the Save menu. -->
           <CharSelect v-model="charSet" :placement="isPanel ? 'down' : 'up'" />
+
           <InvertToggle v-model="invert" />
 
           <slot name="actions" />
