@@ -1,7 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { storeToRefs } from "pinia";
-import asciiDreams from "@/assets/images/asciiDreams.svg";
 import {
   CHAR_SIZE_RANGE,
   DESKTOP_MEDIA_QUERY,
@@ -197,11 +196,6 @@ onBeforeUnmount(() => {
     <div id="toolbox-body" ref="body" class="drawer-body" :inert="bodyHidden">
       <div class="drawer-inner">
         <div class="drawer-content">
-          <!-- Desktop only; mobile shows the logo in the page header -->
-          <div class="logo-container">
-            <img class="logo" :src="asciiDreams" alt="ASCII Dreams Logo" />
-          </div>
-
           <SliderComponent
             v-model="brightnessThreshold"
             label="Threshold"
@@ -349,20 +343,18 @@ onBeforeUnmount(() => {
   padding: 0.75rem 0.25rem 0.25rem;
 }
 
-.logo-container,
 .desktop-download {
   display: none;
 }
 
-/* Inside the scrollable drawer an absolute list would be clipped: open it in place. */
-@media not all and (min-width: 900px) and (min-height: 600px) {
-  .drawer-content :deep(.dropdown-list--down) {
-    position: static;
-    width: auto;
-    border: none;
-    border-top: 1px solid var(--color-muted);
-    box-shadow: none;
-  }
+/* Inside the scrolling panel (drawer, side panel, desktop) an absolute list
+   would be clipped: open it in place. */
+.drawer-content :deep(.dropdown-list--down) {
+  position: static;
+  width: auto;
+  border: none;
+  border-top: 1px solid var(--color-muted);
+  box-shadow: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -404,17 +396,6 @@ onBeforeUnmount(() => {
     padding-block: 0.75rem;
   }
 
-  .logo-container {
-    display: flex;
-    justify-content: center;
-  }
-
-  .logo-container .logo {
-    width: auto;
-    max-width: 100%;
-    height: 2.5rem;
-  }
-
   .drawer-content .desktop-download {
     display: block;
   }
@@ -422,7 +403,12 @@ onBeforeUnmount(() => {
 
 /* ---------- Desktop: today's side panel ---------- */
 @media (min-width: 900px) and (min-height: 600px) {
+  /* Exactly the height it is given (the canvas's); the controls spread over
+     it, and scroll inside it when they don't fit. */
   .toolbox {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
     padding: 2rem;
     border: 1px solid var(--color-muted);
   }
@@ -433,33 +419,28 @@ onBeforeUnmount(() => {
 
   .drawer-body {
     display: block;
+    flex: 1;
+    min-height: 0;
   }
 
   .drawer-inner,
   .open .drawer-inner {
+    height: 100%;
     max-height: none;
-    overflow: visible;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .drawer-content {
+    min-height: 100%;
+    /* Room for focus outlines inside the scroll area. */
+    padding: 0.25rem;
+    justify-content: space-between;
     gap: 1rem;
-    padding: 0;
-  }
-
-  .logo-container {
-    display: flex;
-    width: 100%;
-    margin-bottom: 1.5rem;
   }
 
   .drawer-content .desktop-download {
     display: block;
   }
-}
-
-.logo {
-  width: 100%;
-  opacity: 0.8;
-  height: auto;
 }
 </style>

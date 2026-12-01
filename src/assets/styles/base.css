@@ -11,6 +11,9 @@
 
   /* Minimum touch target size */
   --tap: 2.75rem;
+
+  /* Margin around the generator page on desktop. */
+  --generator-margin: 5rem;
 }
 
 *,
@@ -52,6 +55,35 @@ label,
 a {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
+}
+
+/* Scrollbars: a thin square bar, dark until hovered. Firefox / modern Chrome
+   use the standard properties; Safari the -webkit- ones. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-secondary) transparent;
+}
+
+*:hover {
+  scrollbar-color: var(--color-muted) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-secondary);
+  border-radius: 0;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-muted);
 }
 
 :focus-visible {

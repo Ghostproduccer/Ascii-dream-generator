@@ -1,7 +1,9 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
-  CANVAS_SIZE,
+  CANVAS_ASPECT,
+  CANVAS_HEIGHT,
+  CANVAS_WIDTH,
   MOTION_LOOP_SECONDS,
   PIXEL_DENSITY,
   VIDEO_FPS,
@@ -51,12 +53,8 @@ let loopStart = 0;
 let recordingMotion = null; // motion forced on while a video records
 const tilt = { yaw: 0, pitch: 0 };
 
-// The canvas keeps its fixed internal size (so exports are identical everywhere);
-// CSS only scales how big it looks.
-const canvasCssSize = `${CANVAS_SIZE}px`;
-
 const activeMotion = () => recordingMotion ?? props.motion;
-const grid = () => computeGrid(CANVAS_SIZE, CANVAS_SIZE, props.charSize);
+const grid = () => computeGrid(CANVAS_WIDTH, CANVAS_HEIGHT, props.charSize);
 
 function ensureAtlas(cols) {
   if (!atlasDirty || !fontFamily) return;
@@ -97,6 +95,7 @@ function drawNow() {
       ? reliefCamera(
           RELIEF_PITCH + Math.cos(angle) * SWAY_PITCH + tilt.pitch,
           Math.sin(angle) * SWAY_YAW + tilt.yaw,
+          CANVAS_ASPECT,
         )
       : IDENTITY,
     depth: relief ? RELIEF_DEPTH : 0,
@@ -154,10 +153,11 @@ async function loadSourceImage(url) {
     // Unmounted, or a newer image was chosen while this one loaded.
     if (!canvas || url !== props.image) return;
     const source = document.createElement("canvas");
-    source.width = source.height = CANVAS_SIZE;
+    source.width = CANVAS_WIDTH;
+    source.height = CANVAS_HEIGHT;
     const ctx = source.getContext("2d");
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(img, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    ctx.drawImage(img, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     sourceCanvas = source;
     seed = Math.floor(Math.random() * 2 ** 32);
     renderer?.setImage(source);
@@ -180,7 +180,14 @@ function currentLines() {
     lines.push(line);
   }
   const { tileW, tileH } = grid();
-  return { lines, width: CANVAS_SIZE, height: CANVAS_SIZE, charSize: props.charSize, tileW, tileH };
+  return {
+    lines,
+    width: CANVAS_WIDTH,
+    height: CANVAS_HEIGHT,
+    charSize: props.charSize,
+    tileW,
+    tileH,
+  };
 }
 
 // Must stay synchronous: navigator.share needs the tap's user activation.
@@ -284,7 +291,10 @@ const onContextRestored = () => initRenderer();
 
 onMounted(async () => {
   canvas = document.createElement("canvas");
-  canvas.width = canvas.height = CANVAS_SIZE * PIXEL_DENSITY;
+  // Fixed internal size (so exports are identical everywhere); CSS only scales
+  // how big it looks.
+  canvas.width = CANVAS_WIDTH * PIXEL_DENSITY;
+  canvas.height = CANVAS_HEIGHT * PIXEL_DENSITY;
   canvas.addEventListener("webglcontextlost", onContextLost);
   canvas.addEventListener("webglcontextrestored", onContextRestored);
   viewport.value.appendChild(canvas);
@@ -373,7 +383,7 @@ watch(() => [props.brightnessThreshold, props.invert, props.glitch], requestDraw
   }
 }
 
-/* Scales the fixed-size canvas to its container. */
+/* Scales the fixed-size canvas to its container (its 4:3 ratio sets the height). */
 .viewport :deep(canvas) {
   display: block;
   width: 100% !important;
@@ -381,12 +391,10 @@ watch(() => [props.brightnessThreshold, props.invert, props.glitch], requestDraw
   will-change: transform;
 }
 
-/* Side panels (landscape phone, desktop): the framed canvas, as before. */
+/* Side panels (landscape phone, desktop): the framed canvas. */
 @media (orientation: landscape) and (max-height: 599px),
   (min-width: 900px) and (min-height: 600px) {
   .canvas-container {
-    /* Never larger than the canvas's real size (+ padding and border). */
-    max-width: calc(v-bind(canvasCssSize) + 1rem + 2px);
     border: 1px solid var(--color-muted);
     padding: 0.5rem;
   }

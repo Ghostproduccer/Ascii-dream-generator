@@ -5,10 +5,14 @@ export const DESKTOP_MEDIA_QUERY = "(min-width: 900px) and (min-height: 600px)";
 // a side panel. Disjoint from DESKTOP_MEDIA_QUERY (max-height vs min-height).
 export const LANDSCAPE_PHONE_MEDIA_QUERY = "(orientation: landscape) and (max-height: 599px)";
 
-export const CANVAS_SIZE = 700;
-// Fixed instead of the screen's devicePixelRatio, so PNG/JPG exports are
-// CANVAS_SIZE * PIXEL_DENSITY px on every machine.
-export const PIXEL_DENSITY = 2;
+// 4:3 canvas, in logical px (the unit of the character size). The image is
+// stretched to fill it. On screen, CSS scales it to the space available.
+export const CANVAS_WIDTH = 800;
+export const CANVAS_HEIGHT = 600;
+export const CANVAS_ASPECT = CANVAS_WIDTH / CANVAS_HEIGHT;
+// Fixed instead of the screen's devicePixelRatio, so PNG/JPG/video exports are
+// the same big size on every machine: 2400x1800.
+export const PIXEL_DENSITY = 3;
 
 export const FONT_URL =
   "https://cdnjs.cloudflare.com/ajax/libs/topcoat/0.8.0/font/SourceCodePro-Bold.otf";
