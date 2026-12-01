@@ -12,14 +12,4 @@ export default defineConfig({
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
-  build: {
-    rollupOptions: {
-      output: {
-        // Separate chunk so p5 stays cached across app deploys.
-        manualChunks: { p5: ["p5"] },
-      },
-    },
-    // p5 alone is ~1.2 MB and only loads on /generate.
-    chunkSizeWarningLimit: 1300,
-  },
 });

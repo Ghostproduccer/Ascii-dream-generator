@@ -22,6 +22,8 @@ pre {
   font-family: monospace;
   white-space: pre;
   line-height: 1.1;
+  /* Keeps the 21-char frames inside very narrow screens. */
+  font-size: clamp(12px, 4vw, var(--font-size-base));
 }
 .ascii-container {
   font-family: monospace;

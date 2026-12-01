@@ -1,18 +1,70 @@
 import { defineStore } from "pinia";
-import { ref } from "vue";
+import { ref, shallowRef } from "vue";
 import { DEFAULT_SETTINGS } from "@/constants";
 
+/**
+ * What the generator converts:
+ *   { kind: "image" | "video", url }      an uploaded file (object URL)
+ *   { kind: "webcam", stream, mirrored }  the live camera
+ */
 export const useGeneratorStore = defineStore("generator", () => {
-  const imageUrl = ref(null);
+  // Shallow: a MediaStream must not be wrapped in a reactive proxy.
+  const source = shallowRef(null);
   const brightnessThreshold = ref(DEFAULT_SETTINGS.brightnessThreshold);
   const invert = ref(DEFAULT_SETTINGS.invert);
+  const stretch = ref(DEFAULT_SETTINGS.stretch);
   const charSize = ref(DEFAULT_SETTINGS.charSize);
   const charSet = ref(DEFAULT_SETTINGS.charSet);
+  const glitch = ref(DEFAULT_SETTINGS.glitch);
+  const motion = ref(DEFAULT_SETTINGS.motion);
 
-  function setImageFile(file) {
-    if (imageUrl.value) URL.revokeObjectURL(imageUrl.value);
-    imageUrl.value = URL.createObjectURL(file);
+  // Releases the current source: revokes a file's URL, turns the camera off.
+  function stopSource() {
+    const current = source.value;
+    if (!current) return;
+    if (current.url) URL.revokeObjectURL(current.url);
+    current.stream?.getTracks().forEach((track) => track.stop());
+    source.value = null;
   }
 
-  return { imageUrl, brightnessThreshold, invert, charSize, charSet, setImageFile };
+  // An image or a video file. Returns false for anything else.
+  function setFile(file) {
+    const kind = file.type.startsWith("video/")
+      ? "video"
+      : file.type.startsWith("image/")
+        ? "image"
+        : null;
+    if (!kind) return false;
+    stopSource();
+    source.value = { kind, url: URL.createObjectURL(file) };
+    return true;
+  }
+
+  // Call it straight from a tap: browsers want a user gesture for the camera.
+  // Throws if there is no camera or permission is denied.
+  async function startWebcam() {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera not supported");
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false,
+    });
+    // Front cameras (and desktop webcams, which report nothing) are mirrored.
+    const facing = stream.getVideoTracks()[0]?.getSettings().facingMode;
+    stopSource();
+    source.value = { kind: "webcam", stream, mirrored: facing !== "environment" };
+  }
+
+  return {
+    source,
+    brightnessThreshold,
+    invert,
+    stretch,
+    charSize,
+    charSet,
+    glitch,
+    motion,
+    setFile,
+    startWebcam,
+    stopSource,
+  };
 });
