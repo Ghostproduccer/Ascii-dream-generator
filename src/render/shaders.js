@@ -3,7 +3,8 @@
 // Pass 1 (cells): one fragment per character cell. Samples the source image
 // exactly like the original CPU algorithm (the cell's top-left pixel, plain
 // RGB average, equal buckets per char), after tracing that pixel back through
-// the glitch passes. Writes the glyph index (R) and brightness (G).
+// the glitch passes. Writes the glyph index (R), brightness (G) and whether
+// the cell is empty (B): outside the image, where the source is transparent.
 //
 // Pass 2 (glyphs): one instanced quad per cell, textured from a glyph atlas.
 // Flat mode uses an identity camera; 3D lifts each quad by its brightness and
@@ -120,6 +121,11 @@ void main() {
   }
 
   ivec2 maxP = ivec2(size) - 1;
+  // Outside the fitted image (the empty bands around it): no glyph.
+  if (texelFetch(uImage, clamp(ivec2(pr), ivec2(0), maxP), 0).a < 0.5) {
+    outColor = vec4(0.0, 0.0, 1.0, 1.0);
+    return;
+  }
   float r = texelFetch(uImage, clamp(ivec2(pr), ivec2(0), maxP), 0).r;
   float g = texelFetch(uImage, clamp(ivec2(pg), ivec2(0), maxP), 0).g;
   float b = texelFetch(uImage, clamp(ivec2(pb), ivec2(0), maxP), 0).b;
@@ -149,6 +155,13 @@ void main() {
   int col = gl_InstanceID % uGrid.x;
   int row = gl_InstanceID / uGrid.x;
   vec4 cell = texelFetch(uCells, ivec2(col, row), 0);
+  if (cell.b > 0.5) {
+    // Empty cell: collapse the quad outside the clip volume.
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vUv = vec2(0.0);
+    vGlyph = 0.0;
+    return;
+  }
 
   // Triangle strip corners: (0,0) (1,0) (0,1) (1,1), y down.
   vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));

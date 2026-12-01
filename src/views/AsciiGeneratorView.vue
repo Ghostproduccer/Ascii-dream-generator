@@ -6,7 +6,7 @@ import ToolBox from "@/components/Toolbox/ToolBox.vue";
 import { useGeneratorStore } from "@/stores/generatorStore";
 
 const store = useGeneratorStore();
-const { imageUrl, brightnessThreshold, invert, charSize, charSet, glitch, motion } =
+const { imageUrl, brightnessThreshold, invert, stretch, charSize, charSet, glitch, motion } =
   storeToRefs(store);
 const sketchRef = ref(null);
 
@@ -68,6 +68,7 @@ function onDrop(event) {
           :image="imageUrl"
           :brightness-threshold="brightnessThreshold"
           :invert="invert"
+          :stretch="stretch"
           :glitch="glitch"
           :motion="motion"
           :char-size="charSize"

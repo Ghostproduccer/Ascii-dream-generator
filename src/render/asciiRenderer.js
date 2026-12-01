@@ -38,6 +38,9 @@ const createTexture = (gl, filter) => {
   return texture;
 };
 
+// Glyph index readGlyphIndices() gives cells outside the image.
+export const EMPTY_CELL = 255;
+
 /**
  * GPU ASCII renderer on a WebGL2 canvas.
  *
@@ -159,7 +162,8 @@ export function createAsciiRenderer(canvas) {
       gl.activeTexture(gl.TEXTURE0);
     },
 
-    // Glyph index of every cell from the last draw, row by row from the top.
+    // Glyph index of every cell from the last draw, row by row from the top;
+    // EMPTY_CELL where the cell is outside the image.
     readGlyphIndices() {
       const [cols, rows] = cellSize;
       const rgba = new Uint8Array(cols * rows * 4);
@@ -167,7 +171,9 @@ export function createAsciiRenderer(canvas) {
       gl.readPixels(0, 0, cols, rows, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       const indices = new Uint8Array(cols * rows);
-      for (let i = 0; i < indices.length; i++) indices[i] = rgba[i * 4];
+      for (let i = 0; i < indices.length; i++) {
+        indices[i] = rgba[i * 4 + 2] > 127 ? EMPTY_CELL : rgba[i * 4];
+      }
       return { cols, rows, indices };
     },
 

@@ -6,7 +6,8 @@ export const DESKTOP_MEDIA_QUERY = "(min-width: 900px) and (min-height: 600px)";
 export const LANDSCAPE_PHONE_MEDIA_QUERY = "(orientation: landscape) and (max-height: 599px)";
 
 // 4:3 canvas, in logical px (the unit of the character size). The image is
-// stretched to fill it. On screen, CSS scales it to the space available.
+// fitted inside it or stretched to fill it (the Stretch toggle). On screen,
+// CSS scales it to the space available.
 export const CANVAS_WIDTH = 800;
 export const CANVAS_HEIGHT = 600;
 export const CANVAS_ASPECT = CANVAS_WIDTH / CANVAS_HEIGHT;
@@ -36,6 +37,8 @@ export const GLITCH_RANGE = { min: 0, max: 100 };
 export const DEFAULT_SETTINGS = {
   brightnessThreshold: 200,
   invert: false,
+  // true: stretched to fill the canvas; false: the whole image fits, undistorted.
+  stretch: true,
   charSize: 10,
   charSet: CHARSETS[0].value,
   glitch: 0,

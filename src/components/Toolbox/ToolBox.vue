@@ -12,7 +12,7 @@ import {
 import { useGeneratorStore } from "@/stores/generatorStore";
 import CharSelect from "./CharSelect.vue";
 import DropdownMenu from "./DropdownMenu.vue";
-import InvertToggle from "./InvertToggle.vue";
+import ToggleSwitch from "./ToggleSwitch.vue";
 import MotionSelect from "./MotionSelect.vue";
 import SliderComponent from "./SliderComponent.vue";
 
@@ -29,7 +29,7 @@ defineProps({
 
 const emit = defineEmits(["download"]);
 
-const { brightnessThreshold, invert, charSize, charSet, glitch, motion } =
+const { brightnessThreshold, invert, stretch, charSize, charSet, glitch, motion } =
   storeToRefs(useGeneratorStore());
 
 // Portrait phones: a bottom drawer. Desktop and landscape phones: an always-open panel.
@@ -223,7 +223,10 @@ onBeforeUnmount(() => {
 
           <MotionSelect v-model="motion" :placement="isPanel ? 'down' : 'up'" />
 
-          <InvertToggle v-model="invert" />
+          <ToggleSwitch v-model="invert" label="Invert" />
+
+          <!-- On (default): stretched to fill the canvas; off: the whole image fits. -->
+          <ToggleSwitch v-model="stretch" label="Stretch" />
 
           <slot name="actions" />
 

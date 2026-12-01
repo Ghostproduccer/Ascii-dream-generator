@@ -12,7 +12,7 @@ import {
 import { buildSvg, computeGrid } from "@/utils/ascii";
 import { dataUrlToBlob, saveFile } from "@/utils/download";
 import { usePinchZoom } from "@/composables/usePinchZoom";
-import { createAsciiRenderer } from "@/render/asciiRenderer";
+import { EMPTY_CELL, createAsciiRenderer } from "@/render/asciiRenderer";
 import { IDENTITY, reliefCamera } from "@/render/camera";
 import { buildGlyphAtlas, loadGlyphFont } from "@/render/glyphAtlas";
 
@@ -20,6 +20,8 @@ const props = defineProps({
   image: { type: String, default: null },
   brightnessThreshold: { type: Number, required: true },
   invert: { type: Boolean, default: false },
+  // true: stretched to fill the canvas; false: the whole image fits in it.
+  stretch: { type: Boolean, default: true },
   charSize: { type: Number, default: 10 },
   charSet: { type: String, default: "@%#*+=-:. " },
   glitch: { type: Number, default: 0 },
@@ -44,6 +46,7 @@ const MAX_TILT = 0.9;
 let canvas = null;
 let renderer = null;
 let fontFamily = null;
+let sourceImage = null; // the decoded image, to redraw it when Stretch changes
 let sourceCanvas = null; // the image at sampling size, kept to rebuild a lost context
 let seed = 0; // glitch pattern, new for every image
 let atlasDirty = true;
@@ -144,6 +147,29 @@ function initRenderer() {
   requestDraw();
 }
 
+// Draws the image at sampling size: stretched to fill the canvas, or fitted
+// whole and centred, with the bands left around it transparent (no glyphs).
+function buildSource() {
+  if (!sourceImage) return;
+  const source = document.createElement("canvas");
+  source.width = CANVAS_WIDTH;
+  source.height = CANVAS_HEIGHT;
+  const ctx = source.getContext("2d");
+  ctx.imageSmoothingQuality = "high";
+  if (props.stretch) {
+    ctx.drawImage(sourceImage, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  } else {
+    const { naturalWidth: iw, naturalHeight: ih } = sourceImage;
+    const fit = Math.min(CANVAS_WIDTH / iw, CANVAS_HEIGHT / ih);
+    const w = iw * fit;
+    const h = ih * fit;
+    ctx.drawImage(sourceImage, (CANVAS_WIDTH - w) / 2, (CANVAS_HEIGHT - h) / 2, w, h);
+  }
+  sourceCanvas = source;
+  renderer?.setImage(source);
+  requestDraw();
+}
+
 async function loadSourceImage(url) {
   if (!url) return;
   try {
@@ -152,17 +178,10 @@ async function loadSourceImage(url) {
     await img.decode();
     // Unmounted, or a newer image was chosen while this one loaded.
     if (!canvas || url !== props.image) return;
-    const source = document.createElement("canvas");
-    source.width = CANVAS_WIDTH;
-    source.height = CANVAS_HEIGHT;
-    const ctx = source.getContext("2d");
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(img, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-    sourceCanvas = source;
+    sourceImage = img;
     seed = Math.floor(Math.random() * 2 ** 32);
-    renderer?.setImage(source);
     resetZoom();
-    requestDraw();
+    buildSource();
   } catch (e) {
     console.error("Image load error:", e);
   }
@@ -176,7 +195,10 @@ function currentLines() {
   const lines = [];
   for (let row = 0; row < rows; row++) {
     let line = "";
-    for (let col = 0; col < cols; col++) line += chars[indices[row * cols + col]] ?? " ";
+    for (let col = 0; col < cols; col++) {
+      const index = indices[row * cols + col];
+      line += index === EMPTY_CELL ? " " : (chars[index] ?? " ");
+    }
     lines.push(line);
   }
   const { tileW, tileH } = grid();
@@ -326,10 +348,11 @@ onBeforeUnmount(() => {
   canvas?.removeEventListener("webglcontextlost", onContextLost);
   canvas?.removeEventListener("webglcontextrestored", onContextRestored);
   renderer?.destroy();
-  renderer = canvas = sourceCanvas = null;
+  renderer = canvas = sourceCanvas = sourceImage = null;
 });
 
 watch(() => props.image, loadSourceImage);
+watch(() => props.stretch, buildSource);
 watch(
   () => props.motion,
   () => {

@@ -6,6 +6,7 @@ export const useGeneratorStore = defineStore("generator", () => {
   const imageUrl = ref(null);
   const brightnessThreshold = ref(DEFAULT_SETTINGS.brightnessThreshold);
   const invert = ref(DEFAULT_SETTINGS.invert);
+  const stretch = ref(DEFAULT_SETTINGS.stretch);
   const charSize = ref(DEFAULT_SETTINGS.charSize);
   const charSet = ref(DEFAULT_SETTINGS.charSet);
   const glitch = ref(DEFAULT_SETTINGS.glitch);
@@ -20,6 +21,7 @@ export const useGeneratorStore = defineStore("generator", () => {
     imageUrl,
     brightnessThreshold,
     invert,
+    stretch,
     charSize,
     charSet,
     glitch,
