@@ -55,8 +55,8 @@ let settleTimer = null;
 
 // The cap lives in CSS (--drawer-max); the probe element resolves it to px.
 const maxProbe = ref(null);
-const openHeight = () =>
-  Math.min(body.value.querySelector(".drawer-content").scrollHeight, maxProbe.value.offsetHeight);
+// Always the full cap, so the open drawer reaches the canvas's bottom edge.
+const openHeight = () => maxProbe.value.offsetHeight;
 
 // Inline styles override the CSS 0fr/1fr animation while dragging and settling.
 const setBodyStyle = (height, transition) => {
@@ -247,12 +247,13 @@ onBeforeUnmount(() => {
 <style scoped>
 /* ---------- Mobile (base): bottom drawer ---------- */
 .toolbox {
-  /* Open drawer height: whatever is left below a full-width square canvas
-     (screen - square - notch - this bar and its paddings/borders), so the
-     canvas never shrinks. Short screens still get a usable 8rem. */
+  /* Open drawer height: everything left below the full-width 4:3 canvas
+     (screen - canvas - notch - this bar and its paddings/borders), so it
+     opens right up to the canvas's bottom edge and the canvas never shrinks.
+     Short screens still get a usable 8rem. */
   --drawer-max: max(
     8rem,
-    calc(100dvh - 100vw - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 4.5rem - 3px)
+    calc(100dvh - 75vw - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 4.5rem - 3px)
   );
   position: relative;
   color: var(--color-primary);
@@ -333,6 +334,7 @@ onBeforeUnmount(() => {
 }
 
 .open .drawer-inner {
+  height: var(--drawer-max);
   max-height: var(--drawer-max);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -390,6 +392,7 @@ onBeforeUnmount(() => {
 
   .drawer-inner,
   .open .drawer-inner {
+    height: auto;
     max-height: none;
     overflow-y: auto;
     overscroll-behavior: contain;
