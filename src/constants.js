@@ -35,14 +35,18 @@ export const DEFAULT_SETTINGS = {
   charSize: 10,
   charSet: CHARSETS[0].value,
   glitch: 0,
-  animate: false,
+  motion: "off",
 };
 
-// Animate: the glitch cycles through ANIMATION_FRAMES patterns, one every
-// ANIMATION_INTERVAL ms. A video records exactly one loop, so it repeats seamlessly.
-export const ANIMATION_INTERVAL = 150; // ms
-export const ANIMATION_FRAMES = 12;
-export const VIDEO_FPS = 30;
+// Motion: every animation is a loop of this length; a video records one loop,
+// so it repeats seamlessly.
+export const MOTION_LOOP_SECONDS = 4;
+export const MOTIONS = [
+  { name: "Off", value: "off" },
+  { name: "Glitch", value: "glitch" },
+  { name: "3D", value: "relief" },
+];
+export const VIDEO_FPS = 60;
 // First supported wins: MP4 shares best (iOS Photos); WebM elsewhere.
 export const VIDEO_TYPES = [
   "video/mp4;codecs=avc1",

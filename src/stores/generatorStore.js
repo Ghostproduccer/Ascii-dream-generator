@@ -9,7 +9,7 @@ export const useGeneratorStore = defineStore("generator", () => {
   const charSize = ref(DEFAULT_SETTINGS.charSize);
   const charSet = ref(DEFAULT_SETTINGS.charSet);
   const glitch = ref(DEFAULT_SETTINGS.glitch);
-  const animate = ref(DEFAULT_SETTINGS.animate);
+  const motion = ref(DEFAULT_SETTINGS.motion);
 
   function setImageFile(file) {
     if (imageUrl.value) URL.revokeObjectURL(imageUrl.value);
@@ -23,7 +23,7 @@ export const useGeneratorStore = defineStore("generator", () => {
     charSize,
     charSet,
     glitch,
-    animate,
+    motion,
     setImageFile,
   };
 });

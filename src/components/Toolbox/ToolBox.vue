@@ -14,6 +14,7 @@ import { useGeneratorStore } from "@/stores/generatorStore";
 import CharSelect from "./CharSelect.vue";
 import DropdownMenu from "./DropdownMenu.vue";
 import InvertToggle from "./InvertToggle.vue";
+import MotionSelect from "./MotionSelect.vue";
 import SliderComponent from "./SliderComponent.vue";
 
 // Movement (px) before a press on the drawer bar becomes a drag instead of a tap.
@@ -29,7 +30,7 @@ defineProps({
 
 const emit = defineEmits(["download"]);
 
-const { brightnessThreshold, invert, charSize, charSet, glitch, animate } =
+const { brightnessThreshold, invert, charSize, charSet, glitch, motion } =
   storeToRefs(useGeneratorStore());
 
 // Portrait phones: a bottom drawer. Desktop and landscape phones: an always-open panel.
@@ -226,8 +227,9 @@ onBeforeUnmount(() => {
           <!-- In the drawer it opens upwards, over the canvas, like the Save menu. -->
           <CharSelect v-model="charSet" :placement="isPanel ? 'down' : 'up'" />
 
+          <MotionSelect v-model="motion" :placement="isPanel ? 'down' : 'up'" />
+
           <InvertToggle v-model="invert" />
-          <InvertToggle v-model="animate" label="Animate" />
 
           <slot name="actions" />
 

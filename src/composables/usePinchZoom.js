@@ -11,7 +11,7 @@ const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
 /**
  * Pinch / double-tap / ctrl+wheel zoom and drag-to-pan for the first child
- * of `viewport` (found lazily, since p5 creates the canvas later).
+ * of `viewport` (found lazily, since the canvas is created after mount).
  *
  * The offset is kept as a fraction of the viewport size, so the zoomed view
  * stays put when the viewport is resized (e.g. while the drawer moves).

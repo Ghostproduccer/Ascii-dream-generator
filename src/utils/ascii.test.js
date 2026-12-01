@@ -1,53 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { brightnessToChar, buildSvg, computeGrid, escapeXML, getBrightness } from "./ascii";
+import { buildSvg, computeGrid, escapeXML } from "./ascii";
 
 describe("escapeXML", () => {
   it("escapes all XML special characters", () => {
     expect(escapeXML(`<a href='x'>"&"</a>`)).toBe(
       "&lt;a href=&apos;x&apos;&gt;&quot;&amp;&quot;&lt;/a&gt;",
     );
-  });
-});
-
-describe("getBrightness", () => {
-  // 2x1 image: black pixel, then white pixel.
-  const img = { width: 2, height: 1, pixels: [0, 0, 0, 255, 255, 255, 255, 255] };
-
-  it("averages the RGB channels of the sampled pixel", () => {
-    expect(getBrightness(img, 0, 0, 2, 1)).toBe(0);
-    expect(getBrightness(img, 1, 0, 2, 1)).toBe(255);
-  });
-});
-
-describe("brightnessToChar", () => {
-  const charSet = "@. ";
-
-  it("maps dark to the first char and bright to the last", () => {
-    expect(brightnessToChar(0, charSet, 255, false)).toBe("@");
-    expect(brightnessToChar(255, charSet, 255, false)).toBe(" ");
-  });
-
-  it("reverses the mapping when inverted", () => {
-    expect(brightnessToChar(0, charSet, 255, true)).toBe(" ");
-    expect(brightnessToChar(255, charSet, 255, true)).toBe("@");
-  });
-
-  it("gives every char an equal share of the brightness range", () => {
-    const counts = (invert) => {
-      const result = {};
-      for (let b = 0; b < 100; b++) {
-        const char = brightnessToChar(b, "abcd", 100, invert);
-        result[char] = (result[char] ?? 0) + 1;
-      }
-      return result;
-    };
-    expect(counts(false)).toEqual({ a: 25, b: 25, c: 25, d: 25 });
-    expect(counts(true)).toEqual({ a: 25, b: 25, c: 25, d: 25 });
-  });
-
-  it("clamps brightness above the threshold", () => {
-    expect(brightnessToChar(250, charSet, 100, false)).toBe(" ");
-    expect(brightnessToChar(250, charSet, 100, true)).toBe("@");
   });
 });
 

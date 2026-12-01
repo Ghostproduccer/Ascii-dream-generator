@@ -1,19 +1,18 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import p5 from "p5";
 import {
-  ANIMATION_FRAMES,
-  ANIMATION_INTERVAL,
   CANVAS_SIZE,
-  FONT_URL,
+  MOTION_LOOP_SECONDS,
   PIXEL_DENSITY,
   VIDEO_FPS,
   VIDEO_TYPES,
 } from "@/constants";
-import { brightnessToChar, buildSvg, computeGrid, getBrightness } from "@/utils/ascii";
+import { buildSvg, computeGrid } from "@/utils/ascii";
 import { dataUrlToBlob, saveFile } from "@/utils/download";
-import { glitchPixels } from "@/utils/glitch";
 import { usePinchZoom } from "@/composables/usePinchZoom";
+import { createAsciiRenderer } from "@/render/asciiRenderer";
+import { IDENTITY, reliefCamera } from "@/render/camera";
+import { buildGlyphAtlas, loadGlyphFont } from "@/render/glyphAtlas";
 
 const props = defineProps({
   image: { type: String, default: null },
@@ -22,8 +21,8 @@ const props = defineProps({
   charSize: { type: Number, default: 10 },
   charSet: { type: String, default: "@%#*+=-:. " },
   glitch: { type: Number, default: 0 },
-  // Live glitch: the glitch pattern changes frame after frame, in a loop.
-  animate: { type: Boolean, default: false },
+  // "off" | "glitch" (live glitch) | "relief" (3D)
+  motion: { type: String, default: "off" },
 });
 
 const canvasContainer = ref(null);
@@ -31,125 +30,170 @@ const recording = ref(false);
 const viewport = ref(null);
 const { scale: zoom, reset: resetZoom } = usePinchZoom(viewport);
 
-// Not reactive on purpose: large data the template never renders.
-let sketch = null;
-let baseImage = null; // the loaded image, resized, untouched
-let glitchSeed = 0; // new random pattern for every image
-let sourceImage = null; // what the ASCII is sampled from: baseImage, glitched
-let glitchDirty = false; // glitch amount changed; re-glitch before the next render
-let lastRender = null;
-let pendingFrame = null;
-let animationTimer = null;
-let animationFrame = 0; // 0 = the image's own pattern; 1.. = the live loop
+// 3D relief: lift of the brightest cells, and the camera's idle sway (radians).
+const RELIEF_DEPTH = 0.55;
+const RELIEF_PITCH = -0.42;
+const SWAY_YAW = 0.38;
+const SWAY_PITCH = 0.1;
+const TILT_PER_PX = 0.006;
+const MAX_TILT = 0.9;
+
+// Not reactive on purpose: GPU and frame state the template never renders.
+let canvas = null;
+let renderer = null;
+let fontFamily = null;
+let sourceCanvas = null; // the image at sampling size, kept to rebuild a lost context
+let seed = 0; // glitch pattern, new for every image
+let atlasDirty = true;
+let pendingFrame = null; // a one-off redraw (motion off)
+let loopFrame = null; // the animation loop (motion on)
+let loopStart = 0;
+let recordingMotion = null; // motion forced on while a video records
+const tilt = { yaw: 0, pitch: 0 };
 
 // The canvas keeps its fixed internal size (so exports are identical everywhere);
 // CSS only scales how big it looks.
 const canvasCssSize = `${CANVAS_SIZE}px`;
 
-const render = (p) => {
-  if (glitchDirty) applyGlitch();
-  const { charSize, charSet, invert } = props;
-  const maxThreshold = props.brightnessThreshold || 255;
-  const { cols, rows, tileW, tileH } = computeGrid(p.width, p.height, charSize);
+const activeMotion = () => recordingMotion ?? props.motion;
+const grid = () => computeGrid(CANVAS_SIZE, CANVAS_SIZE, props.charSize);
 
-  p.background(0);
-  p.textSize(charSize);
-  p.fill(255);
+function ensureAtlas(cols) {
+  if (!atlasDirty || !fontFamily) return;
+  // One tile per cell, at the canvas's real pixel size, so glyphs stay crisp.
+  const tilePx = Math.ceil(canvas.width / cols);
+  const { canvas: atlas, count } = buildGlyphAtlas(
+    props.charSet,
+    tilePx,
+    props.charSize * PIXEL_DENSITY,
+    fontFamily,
+  );
+  renderer.setAtlas(atlas, count, tilePx);
+  atlasDirty = false;
+}
 
-  const lines = [];
-  for (let row = 0; row < rows; row++) {
-    const y = row * tileH + tileH / 2;
-    let line = "";
-    for (let col = 0; col < cols; col++) {
-      const brightness = getBrightness(sourceImage, col, row, cols, rows);
-      const char = brightnessToChar(brightness, charSet, maxThreshold, invert);
-      p.text(char, col * tileW + tileW / 2, y);
-      line += char;
-    }
-    lines.push(line);
+function drawNow() {
+  if (!renderer) return;
+  const { cols, rows } = grid();
+  ensureAtlas(cols);
+  if (!renderer.ready) return;
+
+  const motion = activeMotion();
+  const elapsed = (performance.now() - loopStart) / 1000;
+  const phase = motion === "off" ? 0 : (elapsed % MOTION_LOOP_SECONDS) / MOTION_LOOP_SECONDS;
+  const relief = motion === "relief";
+  const angle = phase * Math.PI * 2;
+
+  renderer.draw({
+    cols,
+    rows,
+    threshold: props.brightnessThreshold || 255,
+    invert: props.invert,
+    strength: props.glitch / 100,
+    seed,
+    phase,
+    live: motion === "glitch",
+    viewProj: relief
+      ? reliefCamera(
+          RELIEF_PITCH + Math.cos(angle) * SWAY_PITCH + tilt.pitch,
+          Math.sin(angle) * SWAY_YAW + tilt.yaw,
+        )
+      : IDENTITY,
+    depth: relief ? RELIEF_DEPTH : 0,
+  });
+}
+
+// ---- Frame scheduling: a loop while something moves, one-off redraws otherwise ----
+function requestDraw() {
+  if (loopFrame !== null || pendingFrame !== null) return;
+  pendingFrame = requestAnimationFrame(() => {
+    pendingFrame = null;
+    drawNow();
+  });
+}
+
+function tick() {
+  loopFrame = requestAnimationFrame(tick);
+  drawNow();
+}
+
+function syncLoop() {
+  const moving = activeMotion() !== "off";
+  if (moving && loopFrame === null) {
+    loopStart = performance.now();
+    cancelAnimationFrame(pendingFrame);
+    pendingFrame = null;
+    tick();
+  } else if (!moving && loopFrame !== null) {
+    cancelAnimationFrame(loopFrame);
+    loopFrame = null;
+    requestDraw();
   }
+}
 
-  lastRender = { lines, width: p.width, height: p.height, charSize, tileW, tileH };
-};
-
-const createSketch = (p) => {
-  p.setup = async () => {
-    p.pixelDensity(PIXEL_DENSITY);
-    p.createCanvas(CANVAS_SIZE, CANVAS_SIZE).parent(viewport.value);
-    try {
-      p.textFont(await p.loadFont(FONT_URL));
-    } catch (e) {
-      console.error("Font load error:", e);
-    }
-    p.textAlign(p.CENTER, p.CENTER);
-    p.noLoop();
-    p.background(0);
-  };
-
-  p.draw = () => {
-    if (sourceImage) render(p);
-  };
-};
+// ---- Renderer lifetime ----
+function initRenderer() {
+  try {
+    renderer = createAsciiRenderer(canvas);
+  } catch (e) {
+    renderer = null;
+    console.error(e);
+    return;
+  }
+  atlasDirty = true;
+  if (sourceCanvas) renderer.setImage(sourceCanvas);
+  requestDraw();
+}
 
 async function loadSourceImage(url) {
-  if (!sketch || !url) return;
+  if (!url) return;
   try {
-    const img = await sketch.loadImage(url);
+    const img = new Image();
+    img.src = url;
+    await img.decode();
     // Unmounted, or a newer image was chosen while this one loaded.
-    if (!sketch || url !== props.image) return;
-    img.resize(CANVAS_SIZE, CANVAS_SIZE);
-    img.loadPixels();
-    baseImage = img;
-    glitchSeed = Math.floor(Math.random() * 2 ** 32);
-    applyGlitch();
+    if (!canvas || url !== props.image) return;
+    const source = document.createElement("canvas");
+    source.width = source.height = CANVAS_SIZE;
+    const ctx = source.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    sourceCanvas = source;
+    seed = Math.floor(Math.random() * 2 ** 32);
+    renderer?.setImage(source);
     resetZoom();
-    // No-op before setup finishes; p5's first draw after setup renders it instead.
-    sketch.redraw();
+    requestDraw();
   } catch (e) {
     console.error("Image load error:", e);
   }
 }
 
-// Corrupts the base image (not the ASCII), so the generation itself is unchanged.
-// Only reruns when the image or the glitch amount changes.
-function applyGlitch() {
-  glitchDirty = false;
-  if (!baseImage) return;
-  const { width, height, pixels } = baseImage;
-  sourceImage =
-    props.glitch > 0
-      ? { width, height, pixels: glitchPixels(pixels, width, height, props.glitch, frameSeed()) }
-      : baseImage;
-}
-
-// Slider drags fire many input events; render at most once per frame
-// (a full re-render is ~13k glyphs at the smallest char size).
-function scheduleRedraw() {
-  if (pendingFrame !== null || !sketch) return;
-  pendingFrame = requestAnimationFrame(() => {
-    pendingFrame = null;
-    sketch?.redraw();
-  });
-}
-
-function cancelPendingRedraw() {
-  if (pendingFrame === null) return false;
-  cancelAnimationFrame(pendingFrame);
-  pendingFrame = null;
-  return true;
+// ---- Exports ----
+// The flat character grid of the current frame, for SVG / TXT.
+function currentLines() {
+  const { cols, rows, indices } = renderer.readGlyphIndices();
+  const chars = Array.from(props.charSet);
+  const lines = [];
+  for (let row = 0; row < rows; row++) {
+    let line = "";
+    for (let col = 0; col < cols; col++) line += chars[indices[row * cols + col]] ?? " ";
+    lines.push(line);
+  }
+  const { tileW, tileH } = grid();
+  return { lines, width: CANVAS_SIZE, height: CANVAS_SIZE, charSize: props.charSize, tileW, tileH };
 }
 
 // Must stay synchronous: navigator.share needs the tap's user activation.
+// Draws first: the canvas can only be read in the same task as the draw.
 function buildExport(format) {
+  drawNow();
   switch (format) {
     case "svg":
-      return new Blob([buildSvg(lastRender)], { type: "image/svg+xml" });
+      return new Blob([buildSvg(currentLines())], { type: "image/svg+xml" });
     case "txt":
-      return new Blob([lastRender.lines.join("\n")], { type: "text/plain" });
+      return new Blob([currentLines().lines.join("\n")], { type: "text/plain" });
     case "png":
     case "jpg": {
-      const canvas = canvasContainer.value?.querySelector("canvas");
-      if (!canvas) return null;
       const mime = format === "jpg" ? "image/jpeg" : "image/png";
       return dataUrlToBlob(canvas.toDataURL(mime, 0.9));
     }
@@ -160,64 +204,37 @@ function buildExport(format) {
 
 function download(format) {
   if (format === "video") return recordVideo();
-
-  // A settings change still waiting for its frame: render it now, synchronously
-  // (p5's redraw() is async), so the export matches the current settings.
-  // lastRender existing means setup (font, alignment) has already finished.
-  if (cancelPendingRedraw() && sketch && sourceImage && lastRender) render(sketch);
-  if (!lastRender) return;
-
+  if (!renderer?.ready) return;
   const blob = buildExport(format);
   if (blob) saveFile(blob, `ascii-dream.${format}`);
 }
 
-// ---- Animation: a loop of glitch patterns ----
-// Frame 0 is the still pattern, so switching Animate on or off doesn't jump.
-const frameSeed = () => (glitchSeed + animationFrame * 7919) >>> 0;
-
-function showFrame(frame) {
-  animationFrame = frame % ANIMATION_FRAMES;
-  glitchDirty = true;
-  scheduleRedraw();
-}
-
-function startAnimation() {
-  stopAnimation();
-  showFrame(0);
-  animationTimer = setInterval(() => showFrame(animationFrame + 1), ANIMATION_INTERVAL);
-}
-
-function stopAnimation() {
-  clearInterval(animationTimer);
-  animationTimer = null;
-}
-
-function endAnimation() {
-  stopAnimation();
-  showFrame(0);
-}
-
-// ---- Video: one full loop of the animation, recorded from the canvas ----
+// ---- Video: one full motion loop, recorded from the canvas ----
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function recordVideo() {
-  const canvas = canvasContainer.value?.querySelector("canvas");
-  if (recording.value || !lastRender || !canvas?.captureStream || !window.MediaRecorder) return;
+  if (recording.value || !renderer?.ready || !canvas.captureStream || !window.MediaRecorder) {
+    return;
+  }
   const mimeType = VIDEO_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
   if (!mimeType) return;
 
   recording.value = true;
   const stream = canvas.captureStream(VIDEO_FPS);
   try {
-    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 8_000_000 });
+    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 10_000_000 });
     const chunks = [];
     recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
     const stopped = new Promise((resolve) => (recorder.onstop = resolve));
 
+    // With Motion off, a video still moves: it uses the live glitch.
+    recordingMotion = props.motion === "off" ? "glitch" : props.motion;
     recorder.start();
-    // From frame 0, after the recorder starts, so the loop is whole.
-    startAnimation();
-    await wait(ANIMATION_FRAMES * ANIMATION_INTERVAL);
+    // Restart the loop as the recorder starts, so the clip is exactly one loop.
+    cancelAnimationFrame(loopFrame);
+    loopFrame = null;
+    syncLoop();
+    await wait(MOTION_LOOP_SECONDS * 1000);
     recorder.stop();
     await stopped;
 
@@ -228,54 +245,102 @@ async function recordVideo() {
     console.error("Video recording error:", e);
   } finally {
     stream.getTracks().forEach((track) => track.stop());
-    if (props.animate) startAnimation();
-    else endAnimation();
+    recordingMotion = null;
+    syncLoop();
     recording.value = false;
   }
 }
 
 defineExpose({ download, recording });
 
-onMounted(() => {
-  if (props.animate) startAnimation();
-  sketch = new p5(createSketch);
+// ---- 3D: drag to tilt (only unzoomed, one finger; pinch stays zoom) ----
+let tiltPointer = null;
+let pointerCount = 0;
+const clampTilt = (v) => Math.max(-MAX_TILT, Math.min(MAX_TILT, v));
+
+function onTiltDown(event) {
+  pointerCount++;
+  tiltPointer =
+    pointerCount === 1 && activeMotion() === "relief" && zoom.value <= 1
+      ? { id: event.pointerId, x: event.clientX, y: event.clientY }
+      : null;
+}
+
+function onTiltMove(event) {
+  if (!tiltPointer || event.pointerId !== tiltPointer.id) return;
+  tilt.yaw = clampTilt(tilt.yaw + (event.clientX - tiltPointer.x) * TILT_PER_PX);
+  tilt.pitch = clampTilt(tilt.pitch + (event.clientY - tiltPointer.y) * TILT_PER_PX);
+  tiltPointer.x = event.clientX;
+  tiltPointer.y = event.clientY;
+}
+
+function onTiltUp() {
+  pointerCount = Math.max(0, pointerCount - 1);
+  tiltPointer = null;
+}
+
+const onContextLost = (event) => event.preventDefault(); // allows a restore
+const onContextRestored = () => initRenderer();
+
+onMounted(async () => {
+  canvas = document.createElement("canvas");
+  canvas.width = canvas.height = CANVAS_SIZE * PIXEL_DENSITY;
+  canvas.addEventListener("webglcontextlost", onContextLost);
+  canvas.addEventListener("webglcontextrestored", onContextRestored);
+  viewport.value.appendChild(canvas);
+
+  const vp = viewport.value;
+  vp.addEventListener("pointerdown", onTiltDown);
+  vp.addEventListener("pointermove", onTiltMove);
+  vp.addEventListener("pointerup", onTiltUp);
+  vp.addEventListener("pointercancel", onTiltUp);
+
+  initRenderer();
   loadSourceImage(props.image);
+  syncLoop();
+
+  fontFamily = await loadGlyphFont();
+  atlasDirty = true;
+  requestDraw();
 });
 
 onBeforeUnmount(() => {
-  stopAnimation();
-  cancelPendingRedraw();
-  sketch?.remove();
-  sketch = null;
-  baseImage = sourceImage = null;
+  cancelAnimationFrame(pendingFrame);
+  cancelAnimationFrame(loopFrame);
+  pendingFrame = loopFrame = null;
+  const vp = viewport.value;
+  vp?.removeEventListener("pointerdown", onTiltDown);
+  vp?.removeEventListener("pointermove", onTiltMove);
+  vp?.removeEventListener("pointerup", onTiltUp);
+  vp?.removeEventListener("pointercancel", onTiltUp);
+  canvas?.removeEventListener("webglcontextlost", onContextLost);
+  canvas?.removeEventListener("webglcontextrestored", onContextRestored);
+  renderer?.destroy();
+  renderer = canvas = sourceCanvas = null;
 });
 
 watch(() => props.image, loadSourceImage);
 watch(
-  () => props.animate,
-  (on) => {
-    if (recording.value) return; // the recording restores the right state when it ends
-    if (on) startAnimation();
-    else endAnimation();
-  },
-);
-watch(
-  () => props.glitch,
+  () => props.motion,
   () => {
-    // Deferred to the render: a full glitch costs tens of ms, too much per input event.
-    glitchDirty = true;
-    scheduleRedraw();
+    if (props.motion !== "relief") tilt.yaw = tilt.pitch = 0;
+    if (!recording.value) syncLoop(); // a recording restores the right state when it ends
+    requestDraw();
   },
 );
 watch(
-  () => [props.brightnessThreshold, props.invert, props.charSize, props.charSet],
-  scheduleRedraw,
+  () => [props.charSet, props.charSize],
+  () => {
+    atlasDirty = true;
+    requestDraw();
+  },
 );
+watch(() => [props.brightnessThreshold, props.invert, props.glitch], requestDraw);
 </script>
 
 <template>
   <div ref="canvasContainer" class="canvas-container">
-    <!-- p5 puts the canvas in here; it clips the canvas while zoomed. -->
+    <!-- The WebGL canvas goes in here; it clips the canvas while zoomed. -->
     <div ref="viewport" class="viewport" :class="{ zoomed: zoom > 1 }"></div>
   </div>
 </template>
@@ -289,7 +354,7 @@ watch(
 
 .viewport {
   overflow: hidden;
-  /* Pinch and pan are handled in JS. */
+  /* Pinch, pan and 3D tilt are handled in JS. */
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -308,7 +373,7 @@ watch(
   }
 }
 
-/* !important beats the inline width/height p5 sets on the canvas. */
+/* Scales the fixed-size canvas to its container. */
 .viewport :deep(canvas) {
   display: block;
   width: 100% !important;
