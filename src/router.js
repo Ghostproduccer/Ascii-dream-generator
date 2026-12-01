@@ -6,9 +6,9 @@ const routes = [
   { path: "/", component: LandingView },
   {
     path: "/generate",
-    // Lazy-loaded to keep p5 out of the landing page bundle.
+    // Lazy-loaded to keep the renderer out of the landing page bundle.
     component: () => import("./views/AsciiGeneratorView.vue"),
-    beforeEnter: () => (useGeneratorStore().imageUrl ? true : "/"),
+    beforeEnter: () => (useGeneratorStore().source ? true : "/"),
   },
 ];
 

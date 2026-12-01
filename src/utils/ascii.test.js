@@ -1,40 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { brightnessToChar, buildSvg, computeGrid, escapeXML, getBrightness } from "./ascii";
+import { buildSvg, computeGrid, escapeXML, fitRect } from "./ascii";
 
 describe("escapeXML", () => {
   it("escapes all XML special characters", () => {
     expect(escapeXML(`<a href='x'>"&"</a>`)).toBe(
       "&lt;a href=&apos;x&apos;&gt;&quot;&amp;&quot;&lt;/a&gt;",
     );
-  });
-});
-
-describe("getBrightness", () => {
-  // 2x1 image: black pixel, then white pixel.
-  const img = { width: 2, height: 1, pixels: [0, 0, 0, 255, 255, 255, 255, 255] };
-
-  it("averages the RGB channels of the sampled pixel", () => {
-    expect(getBrightness(img, 0, 0, 2, 1)).toBe(0);
-    expect(getBrightness(img, 1, 0, 2, 1)).toBe(255);
-  });
-});
-
-describe("brightnessToChar", () => {
-  const charSet = "@. ";
-
-  it("maps dark to the first char and bright to the last", () => {
-    expect(brightnessToChar(0, charSet, 255, false)).toBe("@");
-    expect(brightnessToChar(255, charSet, 255, false)).toBe(" ");
-  });
-
-  it("reverses the mapping when inverted", () => {
-    expect(brightnessToChar(0, charSet, 255, true)).toBe(" ");
-    expect(brightnessToChar(255, charSet, 255, true)).toBe("@");
-  });
-
-  it("clamps brightness above the threshold", () => {
-    expect(brightnessToChar(250, charSet, 100, false)).toBe(" ");
-    expect(brightnessToChar(250, charSet, 100, true)).toBe("@");
   });
 });
 
@@ -48,6 +19,28 @@ describe("computeGrid", () => {
 
   it("never returns zero cells", () => {
     expect(computeGrid(5, 5, 10)).toMatchObject({ cols: 1, rows: 1 });
+  });
+});
+
+describe("fitRect", () => {
+  it("stretches over the whole area", () => {
+    expect(fitRect(100, 400, 800, 600, true)).toEqual({ x: 0, y: 0, width: 800, height: 600 });
+  });
+
+  it("fits a tall source by height, centred horizontally", () => {
+    expect(fitRect(300, 600, 800, 600, false)).toEqual({ x: 250, y: 0, width: 300, height: 600 });
+  });
+
+  it("fits a wide source by width, centred vertically", () => {
+    expect(fitRect(1600, 600, 800, 600, false)).toEqual({ x: 0, y: 150, width: 800, height: 300 });
+  });
+
+  it("fills the area when the ratios match", () => {
+    expect(fitRect(400, 300, 800, 600, false)).toEqual({ x: 0, y: 0, width: 800, height: 600 });
+  });
+
+  it("falls back to the whole area before the size is known", () => {
+    expect(fitRect(0, 0, 800, 600, false)).toEqual({ x: 0, y: 0, width: 800, height: 600 });
   });
 });
 

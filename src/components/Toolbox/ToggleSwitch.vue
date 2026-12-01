@@ -1,24 +1,36 @@
 <script setup>
+defineProps({ label: { type: String, required: true } });
 const model = defineModel({ type: Boolean, default: false });
 </script>
 
 <template>
-  <label class="invert-toggle">
+  <label class="toggle">
     <span class="switch">
       <input v-model="model" type="checkbox" />
       <span class="slider"></span>
     </span>
-    <span class="label-text">Invert</span>
+    <span class="label-text">{{ label }}</span>
   </label>
 </template>
 
 <style scoped>
-.invert-toggle {
-  margin-top: 1rem;
+.toggle {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .toggle {
+    min-height: var(--tap);
+  }
+}
+
+@media (min-width: 900px) and (min-height: 600px) {
+  .toggle {
+    margin-top: 1rem;
+  }
 }
 
 .label-text {

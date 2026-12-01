@@ -10,25 +10,20 @@ const XML_ENTITIES = {
 
 export const escapeXML = (str) => str.replace(/[<>&'"]/g, (char) => XML_ENTITIES[char]);
 
-// Requires img.loadPixels() to have been called.
-export const getBrightness = (img, col, row, cols, rows) => {
-  const px = Math.floor((col * img.width) / cols);
-  const py = Math.floor((row * img.height) / rows);
-  const idx = 4 * (py * img.width + px);
-  return (img.pixels[idx] + img.pixels[idx + 1] + img.pixels[idx + 2]) / 3;
-};
-
-export const brightnessToChar = (brightness, charSet, maxThreshold, invert) => {
-  const lastIndex = charSet.length - 1;
-  const ratio = Math.min(brightness / maxThreshold, 1);
-  const index = Math.floor(lastIndex * (invert ? 1 - ratio : ratio));
-  return charSet.charAt(Math.max(0, Math.min(lastIndex, index)));
-};
-
 export const computeGrid = (width, height, charSize) => {
   const cols = Math.max(1, Math.floor(width / charSize));
   const rows = Math.max(1, Math.floor(height / charSize));
   return { cols, rows, tileW: width / cols, tileH: height / rows };
+};
+
+// Where a w x h source goes in a W x H area: stretched over all of it, or
+// fitted whole (as big as possible, undistorted) and centred.
+export const fitRect = (w, h, W, H, stretch) => {
+  if (stretch || !w || !h) return { x: 0, y: 0, width: W, height: H };
+  const scale = Math.min(W / w, H / h);
+  const width = w * scale;
+  const height = h * scale;
+  return { x: (W - width) / 2, y: (H - height) / 2, width, height };
 };
 
 export const buildSvg = ({ lines, width, height, charSize, tileW, tileH }) => {

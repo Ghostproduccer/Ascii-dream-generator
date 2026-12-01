@@ -43,18 +43,27 @@ const classes = computed(() => ["btn", `btn--${props.variant}`, `btn--${props.si
   background: var(--color-muted);
   color: var(--color-background);
 }
-.btn--primary:hover {
-  background: var(--color-primary);
-  border-color: currentColor;
-}
-
 .btn--secondary {
   background: var(--color-background);
   color: var(--color-muted);
 }
-.btn--secondary:hover {
-  color: var(--color-primary);
-  border-color: currentColor;
+
+/* Hover only where it exists, so styles don't stick after a tap. */
+@media (hover: hover) {
+  .btn--primary:hover {
+    background: var(--color-primary);
+    border-color: currentColor;
+  }
+  .btn--secondary:hover {
+    color: var(--color-primary);
+    border-color: currentColor;
+  }
+}
+
+@media (pointer: coarse) {
+  .btn {
+    min-height: var(--tap);
+  }
 }
 
 .btn--sm {
