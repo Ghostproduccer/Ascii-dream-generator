@@ -11,6 +11,9 @@ export const CHARSETS = [
   { name: "Symbol", value: "☀☁☂☃☄★☆☎✈✉✌ " },
   { name: "Numbers", value: "9876543210 " },
   { name: "Letters", value: "ABCDEFGHIJKLMNOPQRSTUVWXYZ " },
+  // Chinese: from the most strokes (densest) to the fewest. 夢 = dream.
+  { name: "Chinese", value: "龘鬱靈龍夢墨雲電風雨字木水人十一丶 " },
+  { name: "Circuit", value: "╬╋╪┼╂├┤┬┴═─│┄┈ " },
 ];
 
 export const THRESHOLD_RANGE = { min: 10, max: 255 };
