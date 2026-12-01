@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSvg, computeGrid, escapeXML } from "./ascii";
+import { buildSvg, computeGrid, escapeXML, fitRect } from "./ascii";
 
 describe("escapeXML", () => {
   it("escapes all XML special characters", () => {
@@ -19,6 +19,28 @@ describe("computeGrid", () => {
 
   it("never returns zero cells", () => {
     expect(computeGrid(5, 5, 10)).toMatchObject({ cols: 1, rows: 1 });
+  });
+});
+
+describe("fitRect", () => {
+  it("stretches over the whole area", () => {
+    expect(fitRect(100, 400, 800, 600, true)).toEqual({ x: 0, y: 0, width: 800, height: 600 });
+  });
+
+  it("fits a tall source by height, centred horizontally", () => {
+    expect(fitRect(300, 600, 800, 600, false)).toEqual({ x: 250, y: 0, width: 300, height: 600 });
+  });
+
+  it("fits a wide source by width, centred vertically", () => {
+    expect(fitRect(1600, 600, 800, 600, false)).toEqual({ x: 0, y: 150, width: 800, height: 300 });
+  });
+
+  it("fills the area when the ratios match", () => {
+    expect(fitRect(400, 300, 800, 600, false)).toEqual({ x: 0, y: 0, width: 800, height: 600 });
+  });
+
+  it("falls back to the whole area before the size is known", () => {
+    expect(fitRect(0, 0, 800, 600, false)).toEqual({ x: 0, y: 0, width: 800, height: 600 });
   });
 });
 

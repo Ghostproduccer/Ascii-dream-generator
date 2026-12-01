@@ -9,7 +9,7 @@ import {
   VIDEO_FPS,
   VIDEO_TYPES,
 } from "@/constants";
-import { buildSvg, computeGrid } from "@/utils/ascii";
+import { buildSvg, computeGrid, fitRect } from "@/utils/ascii";
 import { dataUrlToBlob, saveFile } from "@/utils/download";
 import { usePinchZoom } from "@/composables/usePinchZoom";
 import { EMPTY_CELL, createAsciiRenderer } from "@/render/asciiRenderer";
@@ -17,7 +17,8 @@ import { IDENTITY, reliefCamera } from "@/render/camera";
 import { buildGlyphAtlas, loadGlyphFont } from "@/render/glyphAtlas";
 
 const props = defineProps({
-  image: { type: String, default: null },
+  // { kind: "image" | "video", url } | { kind: "webcam", stream, mirrored }
+  source: { type: Object, default: null },
   brightnessThreshold: { type: Number, required: true },
   invert: { type: Boolean, default: false },
   // true: stretched to fill the canvas; false: the whole image fits in it.
@@ -31,6 +32,12 @@ const props = defineProps({
 
 const canvasContainer = ref(null);
 const recording = ref(false);
+// "loop" (image, one motion loop) | "file" (a whole video) | "live" (webcam, until Stop)
+const recordingKind = ref(null);
+const progress = ref(0); // 0..1 through a whole-video recording
+// The current source's kind, once loaded: "image" | "video" | "webcam".
+const mediaKind = ref(null);
+const playing = ref(false);
 const viewport = ref(null);
 const { scale: zoom, reset: resetZoom } = usePinchZoom(viewport);
 
@@ -46,9 +53,14 @@ const MAX_TILT = 0.9;
 let canvas = null;
 let renderer = null;
 let fontFamily = null;
-let sourceImage = null; // the decoded image, to redraw it when Stretch changes
-let sourceCanvas = null; // the image at sampling size, kept to rebuild a lost context
-let seed = 0; // glitch pattern, new for every image
+let sourceMedia = null; // the decoded <img> or the playing <video>
+let mirrored = false; // front webcam: drawn as a mirror
+let sourceCanvas = null; // the source at sampling size, kept to rebuild a lost context
+let sourceCtx = null;
+let frameDirty = false; // a new video frame is waiting to be uploaded
+let loadToken = 0; // bumps on every source change, so stale loads give up
+let liveRecorder = null;
+let seed = 0; // glitch pattern, new for every source
 let atlasDirty = true;
 let pendingFrame = null; // a one-off redraw (motion off)
 let loopFrame = null; // the animation loop (motion on)
@@ -75,6 +87,11 @@ function ensureAtlas(cols) {
 
 function drawNow() {
   if (!renderer) return;
+  // Video: upload the newest frame (every frame where we can't tell).
+  if (isVideo() && (frameDirty || !HAS_FRAME_CALLBACK)) {
+    paintSource();
+    frameDirty = false;
+  }
   const { cols, rows } = grid();
   ensureAtlas(cols);
   if (!renderer.ready) return;
@@ -120,7 +137,7 @@ function tick() {
 }
 
 function syncLoop() {
-  const moving = activeMotion() !== "off";
+  const moving = activeMotion() !== "off" || videoPlaying();
   if (moving && loopFrame === null) {
     loopStart = performance.now();
     cancelAnimationFrame(pendingFrame);
@@ -143,48 +160,148 @@ function initRenderer() {
     return;
   }
   atlasDirty = true;
-  if (sourceCanvas) renderer.setImage(sourceCanvas);
+  paintSource(); // after a lost context: re-upload the current image / frame
   requestDraw();
 }
 
-// Draws the image at sampling size: stretched to fill the canvas, or fitted
-// whole and centred, with the bands left around it transparent (no glyphs).
-function buildSource() {
-  if (!sourceImage) return;
-  const source = document.createElement("canvas");
-  source.width = CANVAS_WIDTH;
-  source.height = CANVAS_HEIGHT;
-  const ctx = source.getContext("2d");
-  ctx.imageSmoothingQuality = "high";
-  if (props.stretch) {
-    ctx.drawImage(sourceImage, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-  } else {
-    const { naturalWidth: iw, naturalHeight: ih } = sourceImage;
-    const fit = Math.min(CANVAS_WIDTH / iw, CANVAS_HEIGHT / ih);
-    const w = iw * fit;
-    const h = ih * fit;
-    ctx.drawImage(sourceImage, (CANVAS_WIDTH - w) / 2, (CANVAS_HEIGHT - h) / 2, w, h);
+// ---- Source: an image, a video file or the webcam ----
+const HAS_FRAME_CALLBACK =
+  typeof HTMLVideoElement !== "undefined" &&
+  "requestVideoFrameCallback" in HTMLVideoElement.prototype;
+
+const isVideo = () => sourceMedia instanceof HTMLVideoElement;
+const videoPlaying = () => isVideo() && !sourceMedia.paused && !sourceMedia.ended;
+const mediaSize = (m) =>
+  m instanceof HTMLVideoElement ? [m.videoWidth, m.videoHeight] : [m.naturalWidth, m.naturalHeight];
+
+// Draws the current image / video frame at sampling size (stretched or
+// fitted, see fitRect; the bands left around a fit stay transparent, so they
+// render no glyphs) and uploads it.
+function paintSource() {
+  if (!sourceMedia || !sourceCtx) return;
+  const [w, h] = mediaSize(sourceMedia);
+  if (!w || !h) return; // a video without its first frame yet
+  const rect = fitRect(w, h, CANVAS_WIDTH, CANVAS_HEIGHT, props.stretch);
+  sourceCtx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  sourceCtx.save();
+  if (mirrored) {
+    sourceCtx.translate(CANVAS_WIDTH, 0);
+    sourceCtx.scale(-1, 1);
   }
-  sourceCanvas = source;
-  renderer?.setImage(source);
+  sourceCtx.drawImage(sourceMedia, rect.x, rect.y, rect.width, rect.height);
+  sourceCtx.restore();
+  renderer?.setImage(sourceCanvas);
+}
+
+function buildSource() {
+  paintSource();
   requestDraw();
 }
 
-async function loadSourceImage(url) {
-  if (!url) return;
+// Marks every new decoded frame, for as long as this video is the source.
+function watchFrames(video) {
+  if (!HAS_FRAME_CALLBACK) return;
+  const onFrame = () => {
+    if (video !== sourceMedia) return;
+    frameDirty = true;
+    requestDraw(); // also shows frames reached by seeking while paused
+    video.requestVideoFrameCallback(onFrame);
+  };
+  video.requestVideoFrameCallback(onFrame);
+}
+
+const onPlayState = () => {
+  playing.value = videoPlaying();
+  if (!recording.value) syncLoop();
+};
+
+function releaseVideo() {
+  if (!isVideo()) return;
+  const video = sourceMedia;
+  video.removeEventListener("play", onPlayState);
+  video.removeEventListener("pause", onPlayState);
+  video.pause();
+  video.removeAttribute("src");
+  video.srcObject = null;
+  video.load(); // frees the decoder; fires "emptied" for anything awaiting it
+  video.remove();
+}
+
+const once = (target, ...events) =>
+  new Promise((resolve) => {
+    const done = (event) => {
+      events.forEach((name) => target.removeEventListener(name, done));
+      resolve(event);
+    };
+    events.forEach((name) => target.addEventListener(name, done));
+  });
+
+async function createVideo(src) {
+  const video = document.createElement("video");
+  video.muted = true;
+  video.defaultMuted = true;
+  video.playsInline = true;
+  video.setAttribute("playsinline", "");
+  video.loop = src.kind === "video";
+  // In the DOM (invisible): some mobile browsers don't decode off-DOM videos.
+  video.className = "source-video";
+  canvasContainer.value.appendChild(video);
+  if (src.kind === "webcam") video.srcObject = src.stream;
+  else video.src = src.url;
+  if (video.readyState < 2) await once(video, "loadeddata", "error");
+  if (video.error) {
+    video.remove();
+    throw video.error;
+  }
+  return video;
+}
+
+async function loadSource(src) {
+  const token = ++loadToken;
+  stopLiveRecording();
+  if (!src) return;
   try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    // Unmounted, or a newer image was chosen while this one loaded.
-    if (!canvas || url !== props.image) return;
-    sourceImage = img;
+    let media;
+    if (src.kind === "image") {
+      media = new Image();
+      media.src = src.url;
+      await media.decode();
+    } else {
+      media = await createVideo(src);
+    }
+    // Unmounted, or a newer source was chosen while this one loaded.
+    if (!canvas || token !== loadToken) {
+      if (media instanceof HTMLVideoElement) media.remove();
+      return;
+    }
+    releaseVideo();
+    sourceMedia = media;
+    mirrored = src.kind === "webcam" && src.mirrored;
+    mediaKind.value = src.kind;
     seed = Math.floor(Math.random() * 2 ** 32);
     resetZoom();
+    if (isVideo()) {
+      media.addEventListener("play", onPlayState);
+      media.addEventListener("pause", onPlayState);
+      watchFrames(media);
+      frameDirty = true;
+      await media.play().catch(() => {}); // autoplay refused: the play button starts it
+      onPlayState();
+    } else {
+      playing.value = false;
+      syncLoop();
+    }
     buildSource();
   } catch (e) {
-    console.error("Image load error:", e);
+    console.error("Source load error:", e);
   }
+}
+
+// Video files only: the webcam is always live.
+function togglePlay() {
+  if (mediaKind.value !== "video" || recording.value) return;
+  if (sourceMedia.paused) sourceMedia.play().catch(() => {});
+  else sourceMedia.pause();
 }
 
 // ---- Exports ----
@@ -238,49 +355,141 @@ function download(format) {
   if (blob) saveFile(blob, `ascii-dream.${format}`);
 }
 
-// ---- Video: one full motion loop, recorded from the canvas ----
+// ---- Video export: the canvas recorded with MediaRecorder (no audio) ----
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function recordVideo() {
+// Starts recording the canvas. `done` resolves to the finished file once
+// recorder.stop() is called. Null when recording isn't possible here.
+function startRecorder(kind) {
   if (recording.value || !renderer?.ready || !canvas.captureStream || !window.MediaRecorder) {
-    return;
+    return null;
   }
   const mimeType = VIDEO_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
-  if (!mimeType) return;
+  if (!mimeType) return null;
 
-  recording.value = true;
   const stream = canvas.captureStream(VIDEO_FPS);
+  let recorder;
   try {
-    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 10_000_000 });
-    const chunks = [];
-    recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
-    const stopped = new Promise((resolve) => (recorder.onstop = resolve));
+    recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 10_000_000 });
+  } catch (e) {
+    stream.getTracks().forEach((track) => track.stop());
+    console.error("Video recording error:", e);
+    return null;
+  }
+  const chunks = [];
+  recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
+  const type = mimeType.split(";")[0];
+  const done = once(recorder, "stop").then(() => {
+    stream.getTracks().forEach((track) => track.stop());
+    const ext = type === "video/mp4" ? "mp4" : "webm";
+    return { blob: new Blob(chunks, { type }), name: `ascii-dream.${ext}` };
+  });
+  recording.value = true;
+  recordingKind.value = kind;
+  return { recorder, done };
+}
 
+function endRecording() {
+  recording.value = false;
+  recordingKind.value = null;
+  progress.value = 0;
+  syncLoop();
+}
+
+// Image: one full motion loop, so the clip repeats seamlessly.
+async function recordLoop() {
+  const rec = startRecorder("loop");
+  if (!rec) return;
+  try {
     // With Motion off, a video still moves: it uses the live glitch.
     recordingMotion = props.motion === "off" ? "glitch" : props.motion;
-    recorder.start();
+    rec.recorder.start();
     // Restart the loop as the recorder starts, so the clip is exactly one loop.
     cancelAnimationFrame(loopFrame);
     loopFrame = null;
     syncLoop();
     await wait(MOTION_LOOP_SECONDS * 1000);
-    recorder.stop();
-    await stopped;
-
-    const type = mimeType.split(";")[0];
-    const ext = type === "video/mp4" ? "mp4" : "webm";
-    saveFile(new Blob(chunks, { type }), `ascii-dream.${ext}`);
+    rec.recorder.stop();
+    const file = await rec.done;
+    saveFile(file.blob, file.name);
   } catch (e) {
     console.error("Video recording error:", e);
   } finally {
-    stream.getTracks().forEach((track) => track.stop());
     recordingMotion = null;
-    syncLoop();
-    recording.value = false;
+    endRecording();
   }
 }
 
-defineExpose({ download, recording });
+// Video file: the whole video, start to end, in real time.
+async function recordWholeVideo() {
+  const video = sourceMedia;
+  const wasPlaying = videoPlaying();
+  const rec = startRecorder("file");
+  if (!rec) return;
+  const onTime = () => (progress.value = video.duration ? video.currentTime / video.duration : 0);
+  try {
+    video.pause();
+    video.loop = false;
+    if (video.currentTime !== 0) {
+      video.currentTime = 0;
+      await once(video, "seeked", "emptied");
+    }
+    video.addEventListener("timeupdate", onTime);
+    rec.recorder.start();
+    await video.play();
+    syncLoop(); // keep drawing while it plays
+    // "emptied": the source was replaced mid-recording; keep what we have.
+    await once(video, "ended", "emptied");
+    rec.recorder.stop();
+    const file = await rec.done;
+    saveFile(file.blob, file.name);
+  } catch (e) {
+    console.error("Video recording error:", e);
+    if (rec.recorder.state !== "inactive") rec.recorder.stop();
+  } finally {
+    video.removeEventListener("timeupdate", onTime);
+    video.loop = true;
+    if (video === sourceMedia && wasPlaying) video.play().catch(() => {});
+    endRecording();
+  }
+}
+
+// Webcam: records until stopRecording() (or the source changes).
+function startLiveRecording() {
+  const rec = startRecorder("live");
+  if (!rec) return;
+  liveRecorder = rec;
+  rec.recorder.start();
+  syncLoop();
+  rec.done
+    .then((file) => saveFile(file.blob, file.name))
+    .catch((e) => console.error("Video recording error:", e))
+    .finally(() => {
+      liveRecorder = null;
+      endRecording();
+    });
+}
+
+function stopLiveRecording() {
+  if (liveRecorder?.recorder.state === "recording") liveRecorder.recorder.stop();
+}
+
+function recordVideo() {
+  if (mediaKind.value === "webcam") return startLiveRecording();
+  if (mediaKind.value === "video") return recordWholeVideo();
+  return recordLoop();
+}
+
+defineExpose({
+  download,
+  recording,
+  recordingKind,
+  progress,
+  mediaKind,
+  playing,
+  togglePlay,
+  stopRecording: stopLiveRecording,
+});
 
 // ---- 3D: drag to tilt (only unzoomed, one finger; pinch stays zoom) ----
 let tiltPointer = null;
@@ -327,8 +536,14 @@ onMounted(async () => {
   vp.addEventListener("pointerup", onTiltUp);
   vp.addEventListener("pointercancel", onTiltUp);
 
+  sourceCanvas = document.createElement("canvas");
+  sourceCanvas.width = CANVAS_WIDTH;
+  sourceCanvas.height = CANVAS_HEIGHT;
+  sourceCtx = sourceCanvas.getContext("2d");
+  sourceCtx.imageSmoothingQuality = "high";
+
   initRenderer();
-  loadSourceImage(props.image);
+  loadSource(props.source);
   syncLoop();
 
   fontFamily = await loadGlyphFont();
@@ -347,11 +562,14 @@ onBeforeUnmount(() => {
   vp?.removeEventListener("pointercancel", onTiltUp);
   canvas?.removeEventListener("webglcontextlost", onContextLost);
   canvas?.removeEventListener("webglcontextrestored", onContextRestored);
+  loadToken++;
+  stopLiveRecording();
+  releaseVideo();
   renderer?.destroy();
-  renderer = canvas = sourceCanvas = sourceImage = null;
+  renderer = canvas = sourceCanvas = sourceCtx = sourceMedia = null;
 });
 
-watch(() => props.image, loadSourceImage);
+watch(() => props.source, loadSource);
 watch(() => props.stretch, buildSource);
 watch(
   () => props.motion,
@@ -383,6 +601,17 @@ watch(() => [props.brightnessThreshold, props.invert, props.glitch], requestDraw
 .canvas-container {
   width: 100%;
   background-color: #000;
+}
+
+/* The playing source video: in the DOM so every browser decodes it, never seen. */
+.canvas-container :deep(.source-video) {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .viewport {

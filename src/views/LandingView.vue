@@ -35,14 +35,25 @@ const frames = [
 const router = useRouter();
 const store = useGeneratorStore();
 const fileInput = ref(null);
+const webcamError = ref("");
 
 const handleClickUpload = () => fileInput.value?.click();
 
 const handleFileSelect = (event) => {
   const file = event.target.files?.[0];
-  if (!file) return;
-  store.setImageFile(file);
-  router.push("/generate");
+  event.target.value = ""; // allows re-selecting the same file
+  if (file && store.setFile(file)) router.push("/generate");
+};
+
+// Straight from the tap: browsers want a user gesture to open the camera.
+const handleWebcam = async () => {
+  try {
+    await store.startWebcam();
+    router.push("/generate");
+  } catch (e) {
+    console.error("Webcam error:", e);
+    webcamError.value = "Camera not available";
+  }
 };
 </script>
 
@@ -52,12 +63,18 @@ const handleFileSelect = (event) => {
 
     <AsciiAnimationComponent :frames="frames" :interval="300" />
 
-    <p>⊹₊˚‧ Drop or upload your image! ‧˚₊⊹</p>
+    <p>⊹₊˚‧ Upload an image or video, or use your webcam! ‧˚₊⊹</p>
 
-    <ButtonComponent class="upload-btn" variant="primary" size="md" @click="handleClickUpload">
-      Upload
-    </ButtonComponent>
-    <input ref="fileInput" type="file" accept="image/*" @change="handleFileSelect" />
+    <div class="actions">
+      <ButtonComponent class="upload-btn" variant="primary" size="md" @click="handleClickUpload">
+        Upload
+      </ButtonComponent>
+      <ButtonComponent class="upload-btn" variant="secondary" size="md" @click="handleWebcam">
+        Webcam
+      </ButtonComponent>
+    </div>
+    <p v-if="webcamError" class="error" role="alert">{{ webcamError }}</p>
+    <input ref="fileInput" type="file" accept="image/*,video/*" @change="handleFileSelect" />
   </div>
 </template>
 
@@ -92,6 +109,19 @@ p {
   color: var(--color-primary);
   text-align: center;
 }
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+}
+
+p.error {
+  margin-top: 0.75rem;
+  font-size: 0.85rem;
+  color: #ff6b6b;
+}
+
 input[type="file"] {
   display: none;
 }

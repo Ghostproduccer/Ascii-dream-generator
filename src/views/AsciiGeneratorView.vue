@@ -1,24 +1,61 @@
 <script setup>
-import { ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { storeToRefs } from "pinia";
 import AsciiGeneratorSketch from "@/components/AsciiGeneratorSketch.vue";
 import ToolBox from "@/components/Toolbox/ToolBox.vue";
 import { useGeneratorStore } from "@/stores/generatorStore";
 
 const store = useGeneratorStore();
-const { imageUrl, brightnessThreshold, invert, stretch, charSize, charSet, glitch, motion } =
+const { source, brightnessThreshold, invert, stretch, charSize, charSet, glitch, motion } =
   storeToRefs(store);
 const sketchRef = ref(null);
+const sourceError = ref("");
+
+// Image or video; anything else is ignored.
+const useFile = (file) => {
+  if (file && store.setFile(file)) sourceError.value = "";
+};
 
 const onFileChange = (event) => {
-  const file = event.target.files?.[0];
-  if (file) store.setImageFile(file);
+  useFile(event.target.files?.[0]);
   event.target.value = ""; // allows re-selecting the same file
+};
+
+const onWebcam = async () => {
+  try {
+    await store.startWebcam();
+    sourceError.value = "";
+  } catch (e) {
+    console.error("Webcam error:", e);
+    sourceError.value = "Camera not available";
+  }
 };
 
 const onDownload = (format) => sketchRef.value?.download(format);
 
-// ---- Drag & drop an image anywhere on the page; the canvas shows the target ----
+// ---- Canvas overlay: play/pause (video file) and recording state ----
+const mediaKind = computed(() => sketchRef.value?.mediaKind ?? null);
+const recordingKind = computed(() => sketchRef.value?.recordingKind ?? null);
+const playing = computed(() => sketchRef.value?.playing ?? false);
+const progressPct = computed(() => Math.round((sketchRef.value?.progress ?? 0) * 100));
+const togglePlay = () => sketchRef.value?.togglePlay();
+const stopRecording = () => sketchRef.value?.stopRecording();
+
+// Desktop: Space plays / pauses a video, unless a control has the focus.
+const onKeydown = (event) => {
+  if (event.code !== "Space" || mediaKind.value !== "video") return;
+  if (event.target.closest?.("input, button, select, textarea, label, [role]")) return;
+  event.preventDefault();
+  togglePlay();
+};
+onMounted(() => window.addEventListener("keydown", onKeydown));
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onKeydown);
+  // Leaving the generator turns the camera off.
+  if (store.source?.kind === "webcam") store.stopSource();
+});
+
+// ---- Drag & drop an image or video anywhere on the page ----
 const dragging = ref(false);
 // dragenter/dragleave also fire for every child crossed, so count the depth.
 let dragDepth = 0;
@@ -48,8 +85,7 @@ function onDrop(event) {
   event.preventDefault();
   dragDepth = 0;
   dragging.value = false;
-  const file = Array.from(event.dataTransfer.files).find((f) => f.type.startsWith("image/"));
-  if (file) store.setImageFile(file);
+  useFile(Array.from(event.dataTransfer.files).find((f) => /^(image|video)\//.test(f.type)));
 }
 </script>
 
@@ -65,7 +101,7 @@ function onDrop(event) {
       <div class="canvas" :class="{ dragging }">
         <AsciiGeneratorSketch
           ref="sketchRef"
-          :image="imageUrl"
+          :source="source"
           :brightness-threshold="brightnessThreshold"
           :invert="invert"
           :stretch="stretch"
@@ -74,17 +110,44 @@ function onDrop(event) {
           :char-size="charSize"
           :char-set="charSet"
         />
-        <div v-if="dragging" class="drop-hint" aria-hidden="true">Drop your image</div>
+        <!-- Bottom-left of the canvas: play/pause, or the recording state. -->
+        <div class="canvas-overlay">
+          <button
+            v-if="recordingKind === 'live'"
+            type="button"
+            class="overlay-btn rec"
+            @click="stopRecording"
+          >
+            <span class="rec-dot" aria-hidden="true">●</span> REC ■ Stop
+          </button>
+          <span v-else-if="recordingKind === 'file'" class="overlay-btn rec" role="status">
+            <span class="rec-dot" aria-hidden="true">●</span> REC {{ progressPct }}%
+          </span>
+          <button
+            v-else-if="mediaKind === 'video'"
+            type="button"
+            class="overlay-btn"
+            :aria-label="playing ? 'Pause' : 'Play'"
+            @click="togglePlay"
+          >
+            {{ playing ? "❚❚" : "▶" }}
+          </button>
+        </div>
+        <div v-if="dragging" class="drop-hint" aria-hidden="true">Drop your image or video</div>
       </div>
     </div>
 
     <div class="toolbox-slot">
       <ToolBox :recording="sketchRef?.recording ?? false" @download="onDownload">
         <template #actions>
-          <label class="custom-file-upload">
-            New image
-            <input type="file" accept="image/*" @change="onFileChange" />
-          </label>
+          <div class="source-actions">
+            <label class="custom-file-upload">
+              New file
+              <input type="file" accept="image/*,video/*" @change="onFileChange" />
+            </label>
+            <button type="button" class="custom-file-upload" @click="onWebcam">Webcam</button>
+          </div>
+          <p v-if="sourceError" class="source-error" role="alert">{{ sourceError }}</p>
         </template>
       </ToolBox>
     </div>
@@ -138,8 +201,81 @@ function onDrop(event) {
   pointer-events: none;
 }
 
+/* Play/pause and REC, inside the canvas's bottom-left corner (and its frame). */
+.canvas-overlay {
+  --overlay-inset: 0.5rem;
+  position: absolute;
+  left: var(--overlay-inset);
+  bottom: var(--overlay-inset);
+  display: flex;
+}
+
+.overlay-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  justify-content: center;
+  padding: 0.2rem 0.6rem;
+  font: inherit;
+  font-size: 0.8rem;
+  letter-spacing: inherit;
+  color: var(--color-primary);
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px solid var(--color-muted);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  button.overlay-btn:hover {
+    border-color: var(--color-primary);
+  }
+}
+
+span.overlay-btn {
+  cursor: default;
+}
+
+.rec-dot {
+  color: #ff2a2a;
+  animation: rec-blink 1s steps(1) infinite;
+}
+
+@keyframes rec-blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rec-dot {
+    animation: none;
+  }
+}
+
 .toolbox-slot {
   flex: none;
+}
+
+/* New file + Webcam, side by side. */
+.source-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+button.custom-file-upload {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  background: none;
+}
+
+.source-error {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #ff6b6b;
 }
 
 .custom-file-upload {
@@ -193,6 +329,10 @@ function onDrop(event) {
   .toolbox-slot {
     width: min(20rem, 45%);
   }
+
+  .canvas-overlay {
+    --overlay-inset: calc(0.5rem + 1px + 0.5rem);
+  }
 }
 
 /* ---------- Desktop: canvas + toolbox, centred and aligned as one group ---------- */
@@ -235,6 +375,10 @@ function onDrop(event) {
         (100dvh - 2 * var(--generator-margin) - var(--frame)) * var(--ratio) + var(--frame)
       )
     );
+  }
+
+  .canvas-overlay {
+    --overlay-inset: calc(0.5rem + 1px + 0.5rem);
   }
 
   /* Matches the Download menu below it. */

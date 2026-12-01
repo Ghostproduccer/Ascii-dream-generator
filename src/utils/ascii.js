@@ -16,6 +16,16 @@ export const computeGrid = (width, height, charSize) => {
   return { cols, rows, tileW: width / cols, tileH: height / rows };
 };
 
+// Where a w x h source goes in a W x H area: stretched over all of it, or
+// fitted whole (as big as possible, undistorted) and centred.
+export const fitRect = (w, h, W, H, stretch) => {
+  if (stretch || !w || !h) return { x: 0, y: 0, width: W, height: H };
+  const scale = Math.min(W / w, H / h);
+  const width = w * scale;
+  const height = h * scale;
+  return { x: (W - width) / 2, y: (H - height) / 2, width, height };
+};
+
 export const buildSvg = ({ lines, width, height, charSize, tileW, tileH }) => {
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">`,
