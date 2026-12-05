@@ -6,6 +6,7 @@ import {
   CHAR_SIZE_RANGE,
   CHARSETS,
   CONTRAST_RANGE,
+  DEPTH_RANGE,
   DESKTOP_MEDIA_QUERY,
   DOWNLOAD_FORMATS,
   GLITCH_RANGE,
@@ -15,7 +16,6 @@ import { useGeneratorStore } from "@/stores/generatorStore";
 import LcdStepper from "./LcdStepper.vue";
 import DropdownMenu from "./DropdownMenu.vue";
 import ToggleSwitch from "./ToggleSwitch.vue";
-import MotionSelect from "./MotionSelect.vue";
 import SliderComponent from "./SliderComponent.vue";
 
 // Movement (px) before a press on the drawer bar becomes a drag instead of a tap.
@@ -31,8 +31,20 @@ defineProps({
 
 const emit = defineEmits(["download"]);
 
-const { contrast, blackPoint, invert, stretch, charSize, charSet, glitch, motion, scale, color } =
-  storeToRefs(useGeneratorStore());
+const {
+  contrast,
+  blackPoint,
+  invert,
+  stretch,
+  charSize,
+  charSet,
+  glitch,
+  relief,
+  depth,
+  motion,
+  scale,
+  color,
+} = storeToRefs(useGeneratorStore());
 
 // Portrait phones: a bottom drawer. Desktop and landscape phones: an always-open panel.
 const open = ref(false);
@@ -207,7 +219,7 @@ onBeforeUnmount(() => {
 
           <SliderComponent
             v-model="blackPoint"
-            label="Black point"
+            label="Clean"
             :min="BLACK_POINT_RANGE.min"
             :max="BLACK_POINT_RANGE.max"
           />
@@ -227,9 +239,22 @@ onBeforeUnmount(() => {
             :max="GLITCH_RANGE.max"
           />
 
+          <!-- Only while 3D is on: how far the bright parts lift. -->
+          <SliderComponent
+            v-if="relief"
+            v-model="depth"
+            label="Depth"
+            :min="DEPTH_RANGE.min"
+            :max="DEPTH_RANGE.max"
+          />
+
           <LcdStepper v-model="charSet" :options="CHARSETS" label="Character set" />
 
-          <MotionSelect v-model="motion" :placement="isPanel ? 'down' : 'up'" />
+          <!-- Animates whatever is on: the glitch re-rolls, the 3D relief breathes. -->
+          <ToggleSwitch v-model="motion" label="Motion" />
+
+          <!-- Lifts the bright parts into a relief; drag the canvas to tilt it. -->
+          <ToggleSwitch v-model="relief" label="3D" />
 
           <!-- Glyph size follows the tone, like a halftone. -->
           <ToggleSwitch v-model="scale" label="Scale" />

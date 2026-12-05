@@ -48,9 +48,11 @@ const rotationY = (a) => {
 
 export const IDENTITY = translation(0, 0, 0);
 
-const FOV = (30 * Math.PI) / 180;
-// Far enough that the tilted, lifted image still fits the canvas.
-const DISTANCE = 4.6;
+// Narrow lens, so deep reliefs don't balloon toward the camera.
+const FOV = (18 * Math.PI) / 180;
+// Where the flat image plane exactly fills the view: untilted and at depth 0,
+// the relief frames the image like the flat render.
+export const RELIEF_DISTANCE = 1 / Math.tan(FOV / 2);
 
 // View-projection for the 3D relief: the image plane (-1..1) seen from the
 // front, tilted by `pitch` / `yaw` radians around its centre. The plane is
@@ -59,7 +61,7 @@ export const reliefCamera = (pitch, yaw, aspect = 1) =>
   multiply(
     perspective(FOV, aspect, 0.1, 20),
     multiply(
-      translation(0, 0, -DISTANCE),
+      translation(0, 0, -RELIEF_DISTANCE),
       multiply(rotationX(pitch), multiply(rotationY(yaw), scaling(aspect, 1, 1))),
     ),
   );

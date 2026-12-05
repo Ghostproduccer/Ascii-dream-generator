@@ -206,7 +206,7 @@ void main() {
 
   // Tone: auto-levels, then contrast.
   float tone = clamp((luma - uLevels.x) / max(uLevels.y - uLevels.x, 1e-3), 0.0, 1.0);
-  tone = contrastCurve(tone, exp2((uContrast - 0.5) * 3.0));
+  tone = contrastCurve(tone, exp2((uContrast - 0.5) * 4.0));
 
   // Ink: how much glyph the cell gets. Dark cells get the dense glyphs unless
   // inverted. Below the black point the cell stays empty.

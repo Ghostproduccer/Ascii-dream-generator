@@ -35,8 +35,11 @@ const props = defineProps({
   // Glyphs shrink with their ink (halftone-like), and/or take the image's colour.
   scale: { type: Boolean, default: false },
   color: { type: Boolean, default: false },
-  // "off" | "glitch" (live glitch) | "relief" (3D)
-  motion: { type: String, default: "off" },
+  // 3D relief, and its depth 0..100.
+  relief: { type: Boolean, default: false },
+  depth: { type: Number, default: 25 },
+  // Animates what is on: the glitch re-rolls, the relief breathes.
+  motion: { type: Boolean, default: false },
 });
 
 const canvasContainer = ref(null);
@@ -50,16 +53,16 @@ const playing = ref(false);
 const viewport = ref(null);
 const { scale: zoom, reset: resetZoom } = usePinchZoom(viewport);
 
-// 3D relief: lift of the brightest cells, and the camera's idle sway (radians).
-const RELIEF_DEPTH = 0.55;
-const RELIEF_PITCH = -0.42;
-const SWAY_YAW = 0.38;
-const SWAY_PITCH = 0.1;
+// 3D relief: lift of the brightest cells at Depth 100 (the image is 2 tall,
+// the camera RELIEF_DISTANCE ≈ 6.3 away), and how much the depth eases off at
+// the bottom of a breath. It starts untilted, framed like the flat render.
+const DEPTH_MAX = 4.5;
+const BREATH = 0.25;
 const TILT_PER_PX = 0.006;
 const MAX_TILT = 0.9;
 
-// Black point fader at 100: this share of the ink range stays empty.
-const BLACK_POINT_MAX = 0.8;
+// Clean (black point) at 100: this share of the ink range stays empty.
+const BLACK_POINT_MAX = 0.9;
 // Auto-levels: size of the image they're measured on, and how fast they follow
 // a playing video (per frame; 1 = jump).
 const STATS_W = 80;
@@ -88,7 +91,7 @@ let atlasDirty = true;
 let pendingFrame = null; // a one-off redraw (motion off)
 let loopFrame = null; // the animation loop (motion on)
 let loopStart = 0;
-let recordingMotion = null; // motion forced on while a video records
+let recordingMotion = null; // true: motion forced on while a video records
 const tilt = { yaw: 0, pitch: 0 };
 
 const activeMotion = () => recordingMotion ?? props.motion;
@@ -126,11 +129,11 @@ function drawNow() {
   ensureAtlas(cols);
   if (!renderer.ready) return;
 
-  const motion = activeMotion();
+  const moving = activeMotion();
   const elapsed = (performance.now() - loopStart) / 1000;
-  const phase = motion === "off" ? 0 : (elapsed % MOTION_LOOP_SECONDS) / MOTION_LOOP_SECONDS;
-  const relief = motion === "relief";
-  const angle = phase * Math.PI * 2;
+  const phase = moving ? (elapsed % MOTION_LOOP_SECONDS) / MOTION_LOOP_SECONDS : 0;
+  // Breath: full depth at the loop's start (and when still), easing off mid-loop.
+  const breath = 1 - BREATH * (0.5 - 0.5 * Math.cos(phase * Math.PI * 2));
 
   renderer.draw({
     cols,
@@ -147,15 +150,11 @@ function drawNow() {
     strength: props.glitch / 100,
     seed,
     phase,
-    live: motion === "glitch",
-    viewProj: relief
-      ? reliefCamera(
-          RELIEF_PITCH + Math.cos(angle) * SWAY_PITCH + tilt.pitch,
-          Math.sin(angle) * SWAY_YAW + tilt.yaw,
-          CANVAS_ASPECT,
-        )
+    live: moving,
+    viewProj: props.relief
+      ? reliefCamera(tilt.pitch, tilt.yaw, CANVAS_ASPECT)
       : IDENTITY,
-    depth: relief ? RELIEF_DEPTH : 0,
+    depth: props.relief ? (props.depth / 100) * DEPTH_MAX * breath : 0,
   });
 }
 
@@ -174,7 +173,7 @@ function tick() {
 }
 
 function syncLoop() {
-  const moving = activeMotion() !== "off" || videoPlaying();
+  const moving = activeMotion() || videoPlaying();
   if (moving && loopFrame === null) {
     loopStart = performance.now();
     cancelAnimationFrame(pendingFrame);
@@ -462,8 +461,8 @@ async function recordLoop() {
   const rec = startRecorder("loop");
   if (!rec) return;
   try {
-    // With Motion off, a video still moves: it uses the live glitch.
-    recordingMotion = props.motion === "off" ? "glitch" : props.motion;
+    // A video always moves: motion is forced on while it records.
+    recordingMotion = true;
     rec.recorder.start();
     // Restart the loop as the recorder starts, so the clip is exactly one loop.
     cancelAnimationFrame(loopFrame);
@@ -560,7 +559,7 @@ const clampTilt = (v) => Math.max(-MAX_TILT, Math.min(MAX_TILT, v));
 function onTiltDown(event) {
   pointerCount++;
   tiltPointer =
-    pointerCount === 1 && activeMotion() === "relief" && zoom.value <= 1
+    pointerCount === 1 && props.relief && zoom.value <= 1
       ? { id: event.pointerId, x: event.clientX, y: event.clientY }
       : null;
 }
@@ -571,6 +570,7 @@ function onTiltMove(event) {
   tilt.pitch = clampTilt(tilt.pitch + (event.clientY - tiltPointer.y) * TILT_PER_PX);
   tiltPointer.x = event.clientX;
   tiltPointer.y = event.clientY;
+  requestDraw(); // with Motion off nothing else redraws
 }
 
 function onTiltUp() {
@@ -639,8 +639,14 @@ watch(() => props.stretch, buildSource);
 watch(
   () => props.motion,
   () => {
-    if (props.motion !== "relief") tilt.yaw = tilt.pitch = 0;
     if (!recording.value) syncLoop(); // a recording restores the right state when it ends
+    requestDraw();
+  },
+);
+watch(
+  () => props.relief,
+  () => {
+    if (!props.relief) tilt.yaw = tilt.pitch = 0;
     requestDraw();
   },
 );
@@ -652,7 +658,15 @@ watch(
   },
 );
 watch(
-  () => [props.contrast, props.blackPoint, props.invert, props.glitch, props.scale, props.color],
+  () => [
+    props.contrast,
+    props.blackPoint,
+    props.invert,
+    props.glitch,
+    props.depth,
+    props.scale,
+    props.color,
+  ],
   requestDraw,
 );
 </script>
