@@ -44,13 +44,16 @@ export const CHARSETS = [
   { name: "Chinese", value: "龘鬱靈龍夢墨雲電風雨字木水人十一丶 " },
 ];
 
-// Tone: contrast 50 = neutral; black point = how much of the quiet end stays empty.
+// Tone: contrast 50 = neutral; Clean (black point) = how much of the quiet end stays empty.
 export const CONTRAST_RANGE = { min: 0, max: 100 };
 export const BLACK_POINT_RANGE = { min: 0, max: 100 };
-// Character size in px. min = finest detail (right end of the Definition slider).
-export const CHAR_SIZE_RANGE = { min: 6, max: 40 };
+// Character size in px. min = finest detail (right end of the Definition slider):
+// 4px = 200 columns, 48px = 16.
+export const CHAR_SIZE_RANGE = { min: 4, max: 48 };
 // 0 = off; 100 = many oversized chars.
 export const GLITCH_RANGE = { min: 0, max: 100 };
+// 3D relief: 0 = flat, 100 = deep.
+export const DEPTH_RANGE = { min: 0, max: 100 };
 
 export const DEFAULT_SETTINGS = {
   contrast: 50,
@@ -61,7 +64,11 @@ export const DEFAULT_SETTINGS = {
   charSize: 10,
   charSet: CHARSETS[0].value,
   glitch: 0,
-  motion: "off",
+  // 3D relief on/off, and how deep it goes.
+  relief: false,
+  depth: 25,
+  // Animates the effects that are on: glitch re-rolls, 3D breathes.
+  motion: false,
   // Glyph size follows its ink (halftone-like).
   scale: false,
   // Glyphs take the image's colour instead of white.
@@ -71,11 +78,6 @@ export const DEFAULT_SETTINGS = {
 // Motion: every animation is a loop of this length; a video records one loop,
 // so it repeats seamlessly.
 export const MOTION_LOOP_SECONDS = 4;
-export const MOTIONS = [
-  { name: "Off", value: "off" },
-  { name: "Glitch", value: "glitch" },
-  { name: "3D", value: "relief" },
-];
 export const VIDEO_FPS = 60;
 // First supported wins: MP4 shares best (iOS Photos); WebM elsewhere.
 export const VIDEO_TYPES = [

@@ -15,6 +15,8 @@ const {
   charSize,
   charSet,
   glitch,
+  relief,
+  depth,
   motion,
   scale,
   color,
@@ -118,6 +120,8 @@ function onDrop(event) {
           :invert="invert"
           :stretch="stretch"
           :glitch="glitch"
+          :relief="relief"
+          :depth="depth"
           :motion="motion"
           :scale="scale"
           :color="color"
