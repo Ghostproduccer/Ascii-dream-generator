@@ -19,7 +19,6 @@ const displayValue = computed({
   set: (value) => (model.value = props.inverted ? mirror(value) : value),
 });
 
-// How much of the track is lit, left of the thumb.
 const fill = computed(() => ((displayValue.value - props.min) / (props.max - props.min)) * 100);
 </script>
 
@@ -42,7 +41,6 @@ const fill = computed(() => ((displayValue.value - props.min) / (props.max - pro
 </template>
 
 <style scoped>
-/* Label and value on one line, a thin lit track below. */
 .fader {
   display: flex;
   flex-direction: column;
@@ -84,7 +82,6 @@ label {
   outline: none;
 }
 
-/* WebKit / Blink */
 .range::-webkit-slider-runnable-track {
   height: 2px;
   background: linear-gradient(
@@ -109,7 +106,6 @@ label {
   outline-offset: 2px;
 }
 
-/* Firefox */
 .range::-moz-range-track {
   height: 2px;
   background: var(--color-secondary);
@@ -133,7 +129,6 @@ label {
   outline-offset: 2px;
 }
 
-/* Fingers: a taller hit area and a bigger thumb; the track stays thin. */
 @media (pointer: coarse) {
   .range {
     height: 2.5rem;

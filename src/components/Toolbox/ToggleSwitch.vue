@@ -4,7 +4,6 @@ const model = defineModel({ type: Boolean, default: false });
 </script>
 
 <template>
-  <!-- One cell of the toggle box: the whole cell is the hit area. -->
   <label class="toggle" :class="{ on: model }">
     <input v-model="model" class="input" type="checkbox" role="switch" />
     <span class="label-text">{{ label }}</span>
@@ -41,7 +40,6 @@ const model = defineModel({ type: Boolean, default: false });
   pointer-events: none;
 }
 
-/* Off reads dim, on reads bright. */
 .label-text {
   font-size: 0.8rem;
   line-height: 1.2;
@@ -59,7 +57,6 @@ const model = defineModel({ type: Boolean, default: false });
   }
 }
 
-/* Square switch: an outlined track; on, it fills and the knob moves right. */
 .switch {
   position: relative;
   flex: none;

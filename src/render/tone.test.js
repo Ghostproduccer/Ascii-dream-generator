@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeLevels, luma, smoothLevels, sortByCoverage } from "./tone";
+import { computeLevels, keyOutBlack, luma, smoothLevels, sortByCoverage } from "./tone";
 
 const pixels = (...values) => {
   const rgba = new Uint8ClampedArray(values.length * 4);
@@ -77,5 +77,25 @@ describe("sortByCoverage", () => {
 
   it("handles a charset with no contrast", () => {
     expect(sortByCoverage(["a", "b"], [0.2, 0.2]).coverage).toEqual([0, 0]);
+  });
+});
+
+describe("keyOutBlack", () => {
+  it("makes black transparent and keeps full-bright glyph colours", () => {
+    const px = Uint8ClampedArray.from([0, 0, 0, 255, 255, 255, 255, 255, 255, 122, 26, 255]);
+    expect([...keyOutBlack(px)]).toEqual([0, 0, 0, 0, 255, 255, 255, 255, 255, 122, 26, 255]);
+  });
+
+  it("turns anti-aliased edges into partial alpha of the glyph's colour", () => {
+    const px = Uint8ClampedArray.from([64, 64, 64, 255, 128, 61, 13, 255]);
+    expect([...keyOutBlack(px)]).toEqual([255, 255, 255, 64, 255, 122, 26, 128]);
+  });
+
+  it("reproduces the original when laid back over black", () => {
+    const original = [200, 100, 50];
+    const [r, g, b, a] = keyOutBlack(Uint8ClampedArray.from([...original, 255]));
+    [r, g, b].forEach((c, i) =>
+      expect(Math.abs((c * a) / 255 - original[i])).toBeLessThanOrEqual(1),
+    );
   });
 });

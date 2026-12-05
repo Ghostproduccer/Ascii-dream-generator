@@ -119,7 +119,7 @@ p {
 p.error {
   margin-top: 0.75rem;
   font-size: 0.85rem;
-  color: #ff6b6b;
+  color: var(--color-danger);
 }
 
 input[type="file"] {

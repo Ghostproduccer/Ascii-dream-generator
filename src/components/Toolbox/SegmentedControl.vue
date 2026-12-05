@@ -2,19 +2,23 @@
 import { useId } from "vue";
 
 defineProps({
-  options: { type: Array, required: true }, // [{ name, value }]
+  options: { type: Array, required: true },
   label: { type: String, required: true },
+  hideLabel: { type: Boolean, default: false },
 });
 
 const model = defineModel({ type: String, required: true });
 const id = useId();
 
-// Radio-group keys: arrows move the choice (and the focus) along the row.
 function onKeydown(event, options, index) {
   const keys = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
   if (!(event.key in keys)) return;
   event.preventDefault();
-  const next = (index + keys[event.key] + options.length) % options.length;
+  let next = index;
+  for (let step = 0; step < options.length; step++) {
+    next = (next + keys[event.key] + options.length) % options.length;
+    if (!options[next].disabled) break;
+  }
   model.value = options[next].value;
   event.currentTarget.parentElement.children[next].focus();
 }
@@ -22,7 +26,7 @@ function onKeydown(event, options, index) {
 
 <template>
   <div class="segmented">
-    <span :id="id" class="label">{{ label }}</span>
+    <span :id="id" class="label" :class="{ 'visually-hidden': hideLabel }">{{ label }}</span>
     <div class="row" role="radiogroup" :aria-labelledby="id">
       <button
         v-for="(option, i) in options"
@@ -33,6 +37,7 @@ function onKeydown(event, options, index) {
         :class="{ on: option.value === model }"
         :aria-checked="option.value === model"
         :tabindex="option.value === model ? 0 : -1"
+        :disabled="option.disabled"
         @click="model = option.value"
         @keydown="onKeydown($event, options, i)"
       >
@@ -49,7 +54,6 @@ function onKeydown(event, options, index) {
   gap: 0.35rem;
 }
 
-/* Same as the faders' labels. */
 .label {
   font-size: 0.75rem;
   line-height: 1.2;
@@ -58,7 +62,15 @@ function onKeydown(event, options, index) {
   letter-spacing: 0.12em;
 }
 
-/* One box, 1px dividers drawn by the gaps, like the toggle box. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .row {
   display: grid;
   grid-auto-columns: 1fr;
@@ -96,9 +108,14 @@ function onKeydown(event, options, index) {
   }
 }
 
-/* The chosen one inverts, like a lit button. */
+.segment:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 .segment.on {
   color: var(--color-background);
+  font-weight: bold;
   background: var(--color-primary);
 }
 

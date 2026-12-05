@@ -8,14 +8,12 @@ import {
   CONTRAST_RANGE,
   DEPTH_RANGE,
   DESKTOP_MEDIA_QUERY,
-  DOWNLOAD_FORMATS,
   FORMATS,
   GLITCH_RANGE,
   LANDSCAPE_PHONE_MEDIA_QUERY,
 } from "@/constants";
 import { useGeneratorStore } from "@/stores/generatorStore";
 import LcdStepper from "./LcdStepper.vue";
-import DropdownMenu from "./DropdownMenu.vue";
 import ToggleSwitch from "./ToggleSwitch.vue";
 import SliderComponent from "./SliderComponent.vue";
 import SegmentedControl from "./SegmentedControl.vue";
@@ -31,7 +29,7 @@ defineProps({
   recording: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(["download"]);
+const emit = defineEmits(["export"]);
 
 const {
   contrast,
@@ -146,8 +144,8 @@ function onPointerUp(event) {
 
 const onPointerDown = (event) => {
   swiped = false;
-  // The Save menu handles its own taps.
-  if (isPanel.value || event.target.closest(".save-menu")) return;
+  // The Export button handles its own taps.
+  if (isPanel.value || event.target.closest(".export-btn")) return;
   const maxHeight = openHeight();
   // Starts from where the sheet is right now (it may still be settling).
   const startHeight = body.value.getBoundingClientRect().height;
@@ -178,7 +176,6 @@ const onToggleClick = () => {
   open.value = !open.value;
 };
 
-// The scrollbar only shows while the panel is being scrolled.
 const SCROLLBAR_LINGER_MS = 900;
 const scrolling = ref(false);
 let scrollTimer = null;
@@ -211,14 +208,14 @@ onBeforeUnmount(() => {
       >
         ⚙ Controls {{ open ? "▾" : "▴" }}
       </button>
-      <DropdownMenu
-        class="save-menu"
-        :options="DOWNLOAD_FORMATS"
-        :placeholder="recording ? 'Recording…' : 'Save ⬇'"
-        label="Save"
-        placement="up"
-        @select="emit('download', $event)"
-      />
+      <button
+        type="button"
+        class="rack-btn export-btn"
+        :disabled="recording"
+        @click="emit('export')"
+      >
+        {{ recording ? "Recording…" : "Export" }}
+      </button>
     </div>
 
     <div id="toolbox-body" ref="body" class="drawer-body" :inert="bodyHidden">
@@ -256,7 +253,6 @@ onBeforeUnmount(() => {
               :max="GLITCH_RANGE.max"
             />
 
-            <!-- Only while 3D is on: how far the bright parts lift. -->
             <SliderComponent
               v-if="relief"
               v-model="depth"
@@ -266,36 +262,29 @@ onBeforeUnmount(() => {
             />
           </div>
 
-          <!-- Canvas shape: also what PNG / video exports come out as. -->
           <SegmentedControl v-model="format" :options="FORMATS" label="Format" />
 
-          <!-- One box, two columns, paired by kind: animation, look, framing. -->
           <div class="toggles" role="group" aria-label="Effects">
-            <!-- Off: ink where the image is bright; on: where it is dark. -->
             <ToggleSwitch v-model="invert" label="Invert" />
-            <!-- On (default): stretched to fill the canvas; off: the whole image fits. -->
             <ToggleSwitch v-model="stretch" label="Stretch" />
-            <!-- Glyph size follows the tone, like a halftone. -->
             <ToggleSwitch v-model="scale" label="Scale" />
-            <!-- Glyphs tinted with the image's colours. -->
             <ToggleSwitch v-model="color" label="Color" />
-            <!-- Lifts the bright parts into a relief; drag the canvas to tilt it. -->
             <ToggleSwitch v-model="relief" label="3D" />
-            <!-- Animates whatever is on: the glitch re-rolls, the 3D relief breathes. -->
             <ToggleSwitch v-model="motion" label="FX Motion" />
           </div>
 
           <div class="actions">
             <slot name="actions" />
 
-            <!-- Desktop only; mobile uses the Save menu in the drawer bar -->
-            <DropdownMenu
-              class="desktop-download"
-              :options="DOWNLOAD_FORMATS"
-              :placeholder="recording ? 'Recording…' : 'Download ⬇'"
-              label="Download"
-              @select="emit('download', $event)"
-            />
+            <!-- Desktop only; mobile has Export in the drawer bar -->
+            <button
+              type="button"
+              class="rack-btn export-btn desktop-export"
+              :disabled="recording"
+              @click="emit('export')"
+            >
+              {{ recording ? "Recording…" : "Export" }}
+            </button>
           </div>
         </div>
       </div>
@@ -374,11 +363,15 @@ onBeforeUnmount(() => {
   user-select: none;
 }
 
-.drawer-bar .save-menu {
+.drawer-bar .export-btn {
   flex: none;
-  width: auto;
   min-width: 6rem;
   white-space: nowrap;
+}
+
+.export-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* 0fr -> 1fr animates the drawer to its content height. */
@@ -418,15 +411,12 @@ onBeforeUnmount(() => {
   gap: 0.6rem;
 }
 
-/* Fingers: the faders' hit areas are tall already. */
 @media (pointer: coarse) {
   .faders {
     gap: 0;
   }
 }
 
-/* The toggles as one boxed module: 1px gaps over the box colour draw the
-   inner dividers. */
 .toggles {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -441,12 +431,11 @@ onBeforeUnmount(() => {
   gap: 0.5rem;
 }
 
-.desktop-download {
+.desktop-export {
   display: none;
 }
 
-/* Scrollbar hidden at rest; it shows only while the panel scrolls. Beats
-   the global hover colour in base.css. */
+/* Hidden until scrolled; also beats the global hover colour in base.css. */
 .drawer-inner,
 .drawer-inner:hover {
   scrollbar-color: transparent transparent;
@@ -463,16 +452,6 @@ onBeforeUnmount(() => {
 
 .drawer-inner.scrolling::-webkit-scrollbar-thumb {
   background: var(--color-muted);
-}
-
-/* Inside the scrolling panel (drawer, side panel, desktop) an absolute list
-   would be clipped: open it in place. */
-.drawer-content :deep(.dropdown-list--down) {
-  position: static;
-  width: auto;
-  border: none;
-  border-top: 1px solid var(--color-muted);
-  box-shadow: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -515,8 +494,9 @@ onBeforeUnmount(() => {
     padding-block: 0.75rem;
   }
 
-  .drawer-content .desktop-download {
-    display: block;
+  .drawer-content .desktop-export {
+    display: flex;
+    width: 100%;
   }
 }
 
@@ -543,9 +523,8 @@ onBeforeUnmount(() => {
     min-height: 0;
   }
 
-  /* The scroll area reaches past the panel's right border, so its scrollbar
-     runs just outside the box; the padding brings the controls back to where
-     they sit. The gutter is reserved, so nothing shifts when it appears. */
+  /* Pushes the scrollbar just outside the panel's border; the padding puts
+     the controls back. */
   .drawer-inner,
   .open .drawer-inner {
     --outside: calc(var(--pad) + 1px + 0.5rem);
@@ -565,13 +544,13 @@ onBeforeUnmount(() => {
     gap: 1.5rem;
   }
 
-  /* Save and source actions sit at the bottom of the panel. */
   .actions {
     margin-top: auto;
   }
 
-  .drawer-content .desktop-download {
-    display: block;
+  .drawer-content .desktop-export {
+    display: flex;
+    width: 100%;
   }
 }
 </style>

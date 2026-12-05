@@ -16,7 +16,7 @@ const symbolStyles = Array.from({ length: SYMBOL_COUNT }, () => ({
   fontSize: `${random(3, 13)}px`,
   animationDuration: `${random(25, 35)}s`,
   animationDelay: `${random(0, 5)}s`,
-  color: `rgba(255,255,255,${random(0.05, 0.45)})`,
+  color: `color-mix(in srgb, var(--color-primary) ${Math.round(random(5, 45))}%, transparent)`,
 }));
 
 const tick = useTicker(FRAME_INTERVAL);

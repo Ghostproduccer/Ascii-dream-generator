@@ -1,14 +1,18 @@
 :root {
   /* Colors */
-  --color-background: #0d0d0d;
-  --color-secondary: #474747;
-  --color-primary: #eeeeee;
-  --color-muted: #a3a3a3;
+  --color-background: #0a0a0a;
+  --color-secondary: #505050;
+  --color-primary: #e2e2e2;
+  --color-muted: #b0b0b0;
   /* The one accent (ACCENT_COLOR in constants.js). */
   --color-accent: #ff7a1a;
+  /* CANVAS_COLOR in constants.js. */
+  --color-canvas: #000000;
+  --color-danger: #ff4d4d;
+  --color-scrim: color-mix(in srgb, var(--color-background) 75%, transparent);
 
   /* Typography */
-  --font-base: "Courier", monospace;
+  --font-base: "JetBrains Mono", "Courier", monospace;
   --font-size-base: 15px;
 
   /* Minimum touch target size */
@@ -33,7 +37,9 @@ body {
   line-height: 1.6;
   font-family: var(--font-base);
   font-size: var(--font-size-base);
-  letter-spacing: 0.1em;
+  /* JetBrains Mono's tall x-height (~0.55) reads large: scale it down ~12%. */
+  font-size-adjust: 0.48;
+  letter-spacing: 0.04em;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -45,6 +51,7 @@ select,
 textarea {
   font-family: inherit;
   font-size: inherit;
+  font-size-adjust: inherit;
   color: var(--color-primary);
   background-color: var(--color-secondary);
   border: none;

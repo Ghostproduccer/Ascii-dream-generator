@@ -45,6 +45,22 @@ export function computeLevels(rgba, lowPct = 0.02, highPct = 0.98) {
   return { lo, hi };
 }
 
+// Glyphs are light added onto black, so the brightest channel is exactly the
+// pixel's opacity: the result composited over black is the original.
+export function keyOutBlack(rgba) {
+  for (let i = 0; i < rgba.length; i += 4) {
+    const alpha = Math.max(rgba[i], rgba[i + 1], rgba[i + 2]);
+    if (alpha > 0) {
+      const k = 255 / alpha;
+      rgba[i] = Math.round(rgba[i] * k);
+      rgba[i + 1] = Math.round(rgba[i + 1] * k);
+      rgba[i + 2] = Math.round(rgba[i + 2] * k);
+    }
+    rgba[i + 3] = alpha;
+  }
+  return rgba;
+}
+
 // Eases levels toward the newest frame's, so video doesn't pump. k = 1 jumps.
 export const smoothLevels = (prev, next, k) =>
   prev

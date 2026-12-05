@@ -24,11 +24,13 @@ export const FORMATS = [
   { name: "Source", value: "source", ratio: null },
 ];
 
-export const FONT_URL =
-  "https://cdnjs.cloudflare.com/ajax/libs/topcoat/0.8.0/font/SourceCodePro-Bold.otf";
+export const FONT_URL = `${import.meta.env.BASE_URL}fonts/SourceCodePro-Bold.otf`;
 
 // The one accent colour, for charsets with an `accent`.
 export const ACCENT_COLOR = "#ff7a1a";
+// Mirrors --color-canvas in base.css.
+export const INK_COLOR = "#ffffff";
+export const CANVAS_COLOR = "#000000";
 
 // Glyphs are measured and ordered by ink at render time, so the order here
 // only matters for the preview: densest first.
@@ -89,7 +91,6 @@ export const DEFAULT_SETTINGS = {
 // Motion: every animation is a loop of this length; a video records one loop,
 // so it repeats seamlessly.
 export const MOTION_LOOP_SECONDS = 4;
-export const VIDEO_FPS = 60;
 // First supported wins: MP4 shares best (iOS Photos); WebM elsewhere.
 export const VIDEO_TYPES = [
   "video/mp4;codecs=avc1",
@@ -98,10 +99,13 @@ export const VIDEO_TYPES = [
   "video/webm",
 ];
 
-export const DOWNLOAD_FORMATS = [
-  { name: "PNG", value: "png" },
-  { name: "JPG", value: "jpg" },
-  { name: "SVG", value: "svg" },
-  { name: "TXT", value: "txt" },
-  { name: "Video", value: "video" },
+export const EXPORT_FORMATS = [
+  { value: "png", name: "PNG" },
+  { value: "jpg", name: "JPG" },
+  { value: "svg", name: "SVG" },
+  { value: "video", name: "Video" },
+  { value: "frames", name: "Frames" },
+  { value: "txt", name: "TXT" },
 ];
+export const EXPORT_SIZES = { hd: 1920, k4: 3840 };
+export const EXPORT_FPS = [24, 30, 60];

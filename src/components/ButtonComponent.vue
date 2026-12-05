@@ -81,7 +81,7 @@ const classes = computed(() => ["btn", `btn--${props.variant}`, `btn--${props.si
 
 .btn:disabled {
   opacity: 0.5;
-  cursor: not-allowed;
+  cursor: default;
   pointer-events: none;
 }
 </style>
