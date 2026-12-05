@@ -2,15 +2,17 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { storeToRefs } from "pinia";
 import {
+  BLACK_POINT_RANGE,
   CHAR_SIZE_RANGE,
+  CHARSETS,
+  CONTRAST_RANGE,
   DESKTOP_MEDIA_QUERY,
   DOWNLOAD_FORMATS,
   GLITCH_RANGE,
   LANDSCAPE_PHONE_MEDIA_QUERY,
-  THRESHOLD_RANGE,
 } from "@/constants";
 import { useGeneratorStore } from "@/stores/generatorStore";
-import CharSelect from "./CharSelect.vue";
+import LcdStepper from "./LcdStepper.vue";
 import DropdownMenu from "./DropdownMenu.vue";
 import ToggleSwitch from "./ToggleSwitch.vue";
 import MotionSelect from "./MotionSelect.vue";
@@ -29,7 +31,7 @@ defineProps({
 
 const emit = defineEmits(["download"]);
 
-const { brightnessThreshold, invert, stretch, charSize, charSet, glitch, motion } =
+const { contrast, blackPoint, invert, stretch, charSize, charSet, glitch, motion, scale, color } =
   storeToRefs(useGeneratorStore());
 
 // Portrait phones: a bottom drawer. Desktop and landscape phones: an always-open panel.
@@ -197,10 +199,17 @@ onBeforeUnmount(() => {
       <div class="drawer-inner">
         <div class="drawer-content">
           <SliderComponent
-            v-model="brightnessThreshold"
-            label="Threshold"
-            :min="THRESHOLD_RANGE.min"
-            :max="THRESHOLD_RANGE.max"
+            v-model="contrast"
+            label="Contrast"
+            :min="CONTRAST_RANGE.min"
+            :max="CONTRAST_RANGE.max"
+          />
+
+          <SliderComponent
+            v-model="blackPoint"
+            label="Black point"
+            :min="BLACK_POINT_RANGE.min"
+            :max="BLACK_POINT_RANGE.max"
           />
 
           <SliderComponent
@@ -218,10 +227,15 @@ onBeforeUnmount(() => {
             :max="GLITCH_RANGE.max"
           />
 
-          <!-- In the drawer it opens upwards, over the canvas, like the Save menu. -->
-          <CharSelect v-model="charSet" :placement="isPanel ? 'down' : 'up'" />
+          <LcdStepper v-model="charSet" :options="CHARSETS" label="Character set" />
 
           <MotionSelect v-model="motion" :placement="isPanel ? 'down' : 'up'" />
+
+          <!-- Glyph size follows the tone, like a halftone. -->
+          <ToggleSwitch v-model="scale" label="Scale" />
+
+          <!-- Glyphs tinted with the image's colours. -->
+          <ToggleSwitch v-model="color" label="Color" />
 
           <ToggleSwitch v-model="invert" label="Invert" />
 

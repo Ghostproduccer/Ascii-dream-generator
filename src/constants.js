@@ -18,27 +18,43 @@ export const PIXEL_DENSITY = 3;
 export const FONT_URL =
   "https://cdnjs.cloudflare.com/ajax/libs/topcoat/0.8.0/font/SourceCodePro-Bold.otf";
 
+// The one accent colour, for charsets with an `accent`.
+export const ACCENT_COLOR = "#ff7a1a";
+
+// Glyphs are measured and ordered by ink at render time, so the order here
+// only matters for the preview: densest first.
+//   dither: Bayer-dither between the glyphs (few tones, gradients as pattern)
+//   accent: how many of the densest glyphs are drawn in ACCENT_COLOR
+// Sorted from the fewest tones to the most.
 export const CHARSETS = [
   { name: "Ascii Dreams", value: "@%#*+=-:. " },
-  { name: "Blocks", value: "█▓▒░▚▞▖ " },
-  { name: "Blocks Extended", value: "█▓▒░▚▞▖▗▘▙▛▜▝▟ " },
-  { name: "1993", value: "!@#$%^&*()_+-=[]{}|;:'\",.<>/? " },
-  { name: "Symbol", value: "☀☁☂☃☄★☆☎✈✉✌ " },
-  { name: "Numbers", value: "9876543210 " },
-  { name: "Letters", value: "ABCDEFGHIJKLMNOPQRSTUVWXYZ " },
+  // 2 tones: a square or nothing; gradients become a 1-bit pattern.
+  { name: "1-Bit", value: "■ ", dither: true },
+  // 3 tones: fine stippling, like an engraving.
+  { name: "Stipple", value: ":. ", dither: true },
+  // Dots that grow with the tone, solid squares in the light.
+  { name: "Halftone", value: "█●•· ", dither: true },
+  // Hatching: diagonals for the mid-tones, cross-hatch in the dense parts.
+  { name: "Hatch", value: "▓#X/· " },
+  // Round, heavy capitals like a type specimen; the densest in orange.
+  { name: "Specimen", value: "MN@O0o· ", accent: 2 },
+  { name: "Blocks", value: "█▓▒░▙▛▜▟▚▞▖▗▘▝ " },
+  { name: "Circuit", value: "╬╋╪┼╂├┤┬┴═─│┄┈ " },
   // Chinese: from the most strokes (densest) to the fewest. 夢 = dream.
   { name: "Chinese", value: "龘鬱靈龍夢墨雲電風雨字木水人十一丶 " },
-  { name: "Circuit", value: "╬╋╪┼╂├┤┬┴═─│┄┈ " },
 ];
 
-export const THRESHOLD_RANGE = { min: 10, max: 255 };
+// Tone: contrast 50 = neutral; black point = how much of the quiet end stays empty.
+export const CONTRAST_RANGE = { min: 0, max: 100 };
+export const BLACK_POINT_RANGE = { min: 0, max: 100 };
 // Character size in px. min = finest detail (right end of the Definition slider).
 export const CHAR_SIZE_RANGE = { min: 6, max: 40 };
 // 0 = off; 100 = many oversized chars.
 export const GLITCH_RANGE = { min: 0, max: 100 };
 
 export const DEFAULT_SETTINGS = {
-  brightnessThreshold: 200,
+  contrast: 50,
+  blackPoint: 10,
   invert: false,
   // true: stretched to fill the canvas; false: the whole image fits, undistorted.
   stretch: true,
@@ -46,6 +62,10 @@ export const DEFAULT_SETTINGS = {
   charSet: CHARSETS[0].value,
   glitch: 0,
   motion: "off",
+  // Glyph size follows its ink (halftone-like).
+  scale: false,
+  // Glyphs take the image's colour instead of white.
+  color: false,
 };
 
 // Motion: every animation is a loop of this length; a video records one loop,

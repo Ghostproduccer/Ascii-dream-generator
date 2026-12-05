@@ -63,4 +63,33 @@ describe("buildSvg", () => {
   it("skips spaces", () => {
     expect(svg.match(/<text /g)).toHaveLength(3);
   });
+
+  it("colours accent characters", () => {
+    const accented = buildSvg({
+      lines: ["ab"],
+      width: 20,
+      height: 10,
+      charSize: 10,
+      tileW: 10,
+      tileH: 10,
+      accent: { chars: new Set(["b"]), color: "#ff7a1a" },
+    });
+    expect(accented).toContain('<text x="5.0" y="5.0">a</text>');
+    expect(accented).toContain('<text x="15.0" y="5.0" fill="#ff7a1a">b</text>');
+  });
+
+  it("applies per-cell colour and size, with the accent taking priority", () => {
+    const styled = buildSvg({
+      lines: ["ab"],
+      width: 20,
+      height: 10,
+      charSize: 10,
+      tileW: 10,
+      tileH: 10,
+      accent: { chars: new Set(["b"]), color: "#ff7a1a" },
+      cellStyle: () => ({ fill: "#00ff00", scale: 0.5 }),
+    });
+    expect(styled).toContain('<text x="5.0" y="5.0" fill="#00ff00" font-size="5.0px">a</text>');
+    expect(styled).toContain('<text x="15.0" y="5.0" fill="#ff7a1a" font-size="5.0px">b</text>');
+  });
 });

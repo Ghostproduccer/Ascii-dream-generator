@@ -10,13 +10,16 @@ import { DEFAULT_SETTINGS } from "@/constants";
 export const useGeneratorStore = defineStore("generator", () => {
   // Shallow: a MediaStream must not be wrapped in a reactive proxy.
   const source = shallowRef(null);
-  const brightnessThreshold = ref(DEFAULT_SETTINGS.brightnessThreshold);
+  const contrast = ref(DEFAULT_SETTINGS.contrast);
+  const blackPoint = ref(DEFAULT_SETTINGS.blackPoint);
   const invert = ref(DEFAULT_SETTINGS.invert);
   const stretch = ref(DEFAULT_SETTINGS.stretch);
   const charSize = ref(DEFAULT_SETTINGS.charSize);
   const charSet = ref(DEFAULT_SETTINGS.charSet);
   const glitch = ref(DEFAULT_SETTINGS.glitch);
   const motion = ref(DEFAULT_SETTINGS.motion);
+  const scale = ref(DEFAULT_SETTINGS.scale);
+  const color = ref(DEFAULT_SETTINGS.color);
 
   // Releases the current source: revokes a file's URL, turns the camera off.
   function stopSource() {
@@ -56,13 +59,16 @@ export const useGeneratorStore = defineStore("generator", () => {
 
   return {
     source,
-    brightnessThreshold,
+    contrast,
+    blackPoint,
     invert,
     stretch,
     charSize,
     charSet,
     glitch,
     motion,
+    scale,
+    color,
     setFile,
     startWebcam,
     stopSource,

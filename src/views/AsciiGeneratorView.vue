@@ -6,8 +6,19 @@ import ToolBox from "@/components/Toolbox/ToolBox.vue";
 import { useGeneratorStore } from "@/stores/generatorStore";
 
 const store = useGeneratorStore();
-const { source, brightnessThreshold, invert, stretch, charSize, charSet, glitch, motion } =
-  storeToRefs(store);
+const {
+  source,
+  contrast,
+  blackPoint,
+  invert,
+  stretch,
+  charSize,
+  charSet,
+  glitch,
+  motion,
+  scale,
+  color,
+} = storeToRefs(store);
 const sketchRef = ref(null);
 const sourceError = ref("");
 
@@ -102,11 +113,14 @@ function onDrop(event) {
         <AsciiGeneratorSketch
           ref="sketchRef"
           :source="source"
-          :brightness-threshold="brightnessThreshold"
+          :contrast="contrast"
+          :black-point="blackPoint"
           :invert="invert"
           :stretch="stretch"
           :glitch="glitch"
           :motion="motion"
+          :scale="scale"
+          :color="color"
           :char-size="charSize"
           :char-set="charSet"
         />

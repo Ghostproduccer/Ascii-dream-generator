@@ -5,6 +5,8 @@ import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   MOTION_LOOP_SECONDS,
+  ACCENT_COLOR,
+  CHARSETS,
   PIXEL_DENSITY,
   VIDEO_FPS,
   VIDEO_TYPES,
@@ -12,20 +14,27 @@ import {
 import { buildSvg, computeGrid, fitRect } from "@/utils/ascii";
 import { dataUrlToBlob, saveFile } from "@/utils/download";
 import { usePinchZoom } from "@/composables/usePinchZoom";
-import { EMPTY_CELL, createAsciiRenderer } from "@/render/asciiRenderer";
+import { EMPTY_CELL, MAX_GLYPHS, createAsciiRenderer } from "@/render/asciiRenderer";
+import { SCALE_MIN } from "@/render/shaders";
 import { IDENTITY, reliefCamera } from "@/render/camera";
-import { buildGlyphAtlas, loadGlyphFont } from "@/render/glyphAtlas";
+import { buildGlyphAtlas, loadGlyphFont, measureGlyphs } from "@/render/glyphAtlas";
+import { computeLevels, smoothLevels, sortByCoverage } from "@/render/tone";
 
 const props = defineProps({
   // { kind: "image" | "video", url } | { kind: "webcam", stream, mirrored }
   source: { type: Object, default: null },
-  brightnessThreshold: { type: Number, required: true },
+  // 0..100 each; contrast 50 = neutral.
+  contrast: { type: Number, default: 50 },
+  blackPoint: { type: Number, default: 10 },
   invert: { type: Boolean, default: false },
   // true: stretched to fill the canvas; false: the whole image fits in it.
   stretch: { type: Boolean, default: true },
   charSize: { type: Number, default: 10 },
   charSet: { type: String, default: "@%#*+=-:. " },
   glitch: { type: Number, default: 0 },
+  // Glyphs shrink with their ink (halftone-like), and/or take the image's colour.
+  scale: { type: Boolean, default: false },
+  color: { type: Boolean, default: false },
   // "off" | "glitch" (live glitch) | "relief" (3D)
   motion: { type: String, default: "off" },
 });
@@ -49,6 +58,14 @@ const SWAY_PITCH = 0.1;
 const TILT_PER_PX = 0.006;
 const MAX_TILT = 0.9;
 
+// Black point fader at 100: this share of the ink range stays empty.
+const BLACK_POINT_MAX = 0.8;
+// Auto-levels: size of the image they're measured on, and how fast they follow
+// a playing video (per frame; 1 = jump).
+const STATS_W = 80;
+const STATS_H = 60;
+const LEVELS_EASE = 0.15;
+
 // Not reactive on purpose: GPU and frame state the template never renders.
 let canvas = null;
 let renderer = null;
@@ -57,6 +74,12 @@ let sourceMedia = null; // the decoded <img> or the playing <video>
 let mirrored = false; // front webcam: drawn as a mirror
 let sourceCanvas = null; // the source at sampling size, kept to rebuild a lost context
 let sourceCtx = null;
+let statsCtx = null; // a tiny copy of the source, read back for auto-levels
+let levels = { lo: 0, hi: 1 };
+let glyphChars = []; // the glyphs the atlas holds, from least ink
+let dithered = false; // the charset asks for dithering
+let accentFrom = 0; // glyphs from this index up are drawn in the accent colour
+const ACCENT_RGB = [1, 3, 5].map((i) => parseInt(ACCENT_COLOR.slice(i, i + 2), 16) / 255);
 let frameDirty = false; // a new video frame is waiting to be uploaded
 let loadToken = 0; // bumps on every source change, so stale loads give up
 let liveRecorder = null;
@@ -75,13 +98,20 @@ function ensureAtlas(cols) {
   if (!atlasDirty || !fontFamily) return;
   // One tile per cell, at the canvas's real pixel size, so glyphs stay crisp.
   const tilePx = Math.ceil(canvas.width / cols);
+  // Ordered by measured ink, so tones step evenly whatever the charset order.
+  const { chars, coverages } = measureGlyphs(props.charSet, fontFamily);
+  const sorted = sortByCoverage(chars.slice(0, MAX_GLYPHS), coverages.slice(0, MAX_GLYPHS));
+  glyphChars = sorted.chars;
+  const info = CHARSETS.find((c) => c.value === props.charSet) ?? {};
+  dithered = !!info.dither;
+  accentFrom = glyphChars.length - (info.accent ?? 0);
   const { canvas: atlas, count } = buildGlyphAtlas(
-    props.charSet,
+    glyphChars,
     tilePx,
     props.charSize * PIXEL_DENSITY,
     fontFamily,
   );
-  renderer.setAtlas(atlas, count, tilePx);
+  renderer.setAtlas(atlas, count, tilePx, sorted.coverage);
   atlasDirty = false;
 }
 
@@ -105,7 +135,14 @@ function drawNow() {
   renderer.draw({
     cols,
     rows,
-    threshold: props.brightnessThreshold || 255,
+    levels,
+    contrast: props.contrast / 100,
+    blackPoint: (props.blackPoint / 100) * BLACK_POINT_MAX,
+    dither: dithered ? 1 : 0,
+    scale: props.scale,
+    color: props.color,
+    accentFrom,
+    accentColor: ACCENT_RGB,
     invert: props.invert,
     strength: props.glitch / 100,
     seed,
@@ -190,7 +227,16 @@ function paintSource() {
   }
   sourceCtx.drawImage(sourceMedia, rect.x, rect.y, rect.width, rect.height);
   sourceCtx.restore();
+  updateLevels();
   renderer?.setImage(sourceCanvas);
+}
+
+// Auto-levels from a tiny copy of the source; eased while a video plays.
+function updateLevels() {
+  statsCtx.clearRect(0, 0, STATS_W, STATS_H);
+  statsCtx.drawImage(sourceCanvas, 0, 0, STATS_W, STATS_H);
+  const next = computeLevels(statsCtx.getImageData(0, 0, STATS_W, STATS_H).data);
+  levels = smoothLevels(levels, next, videoPlaying() ? LEVELS_EASE : 1);
 }
 
 function buildSource() {
@@ -305,10 +351,23 @@ function togglePlay() {
 }
 
 // ---- Exports ----
+const hex = (v) => Math.round(v).toString(16).padStart(2, "0");
+
+// One cell's colour and size in the SVG, as the glyph shaders draw it.
+function cellStyle(i, inks, colors) {
+  const style = {};
+  if (props.scale) style.scale = SCALE_MIN + (1 - SCALE_MIN) * Math.sqrt(inks[i] / 255);
+  if (props.color) {
+    const rgb = colors.subarray(i * 3, i * 3 + 3);
+    const peak = Math.max(...rgb);
+    if (peak > 0) style.fill = `#${Array.from(rgb, (v) => hex((v / peak) * 255)).join("")}`;
+  }
+  return style;
+}
 // The flat character grid of the current frame, for SVG / TXT.
 function currentLines() {
-  const { cols, rows, indices } = renderer.readGlyphIndices();
-  const chars = Array.from(props.charSet);
+  const { cols, rows, indices, inks, colors } = renderer.readCells();
+  const chars = glyphChars;
   const lines = [];
   for (let row = 0; row < rows; row++) {
     let line = "";
@@ -324,6 +383,8 @@ function currentLines() {
     width: CANVAS_WIDTH,
     height: CANVAS_HEIGHT,
     charSize: props.charSize,
+    accent: { chars: new Set(glyphChars.slice(accentFrom)), color: ACCENT_COLOR },
+    cellStyle: (row, col) => cellStyle(row * cols + col, inks, colors),
     tileW,
     tileH,
   };
@@ -541,6 +602,10 @@ onMounted(async () => {
   sourceCanvas.height = CANVAS_HEIGHT;
   sourceCtx = sourceCanvas.getContext("2d");
   sourceCtx.imageSmoothingQuality = "high";
+  const statsCanvas = document.createElement("canvas");
+  statsCanvas.width = STATS_W;
+  statsCanvas.height = STATS_H;
+  statsCtx = statsCanvas.getContext("2d", { willReadFrequently: true });
 
   initRenderer();
   loadSource(props.source);
@@ -566,7 +631,7 @@ onBeforeUnmount(() => {
   stopLiveRecording();
   releaseVideo();
   renderer?.destroy();
-  renderer = canvas = sourceCanvas = sourceCtx = sourceMedia = null;
+  renderer = canvas = sourceCanvas = sourceCtx = statsCtx = sourceMedia = null;
 });
 
 watch(() => props.source, loadSource);
@@ -586,7 +651,10 @@ watch(
     requestDraw();
   },
 );
-watch(() => [props.brightnessThreshold, props.invert, props.glitch], requestDraw);
+watch(
+  () => [props.contrast, props.blackPoint, props.invert, props.glitch, props.scale, props.color],
+  requestDraw,
+);
 </script>
 
 <template>
