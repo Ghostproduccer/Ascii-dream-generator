@@ -35,7 +35,7 @@ const props = defineProps({
   // Glyphs shrink with their ink (halftone-like), and/or take the image's colour.
   scale: { type: Boolean, default: false },
   color: { type: Boolean, default: false },
-  // "off" | "glitch" (live glitch) | "relief" (3D) | "decode" (glyphs scramble and settle)
+  // "off" | "glitch" (live glitch) | "relief" (3D)
   motion: { type: String, default: "off" },
 });
 
@@ -139,7 +139,6 @@ function drawNow() {
     contrast: props.contrast / 100,
     blackPoint: (props.blackPoint / 100) * BLACK_POINT_MAX,
     dither: dithered ? 1 : 0,
-    decode: motion === "decode",
     scale: props.scale,
     color: props.color,
     accentFrom,

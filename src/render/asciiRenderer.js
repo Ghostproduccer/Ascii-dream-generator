@@ -150,7 +150,6 @@ export function createAsciiRenderer(canvas) {
      * @param {number} s.contrast    0..1, 0.5 = neutral
      * @param {number} s.blackPoint  0..1 of ink that stays empty
      * @param {number} s.dither      0..1 Bayer strength
-     * @param {boolean} s.decode     Decode motion (glyphs scramble and settle with phase)
      * @param {boolean} s.scale      glyphs shrink with their ink
      * @param {boolean} s.color      glyphs take their cell's colour
      * @param {number} [s.accentFrom]  glyph index from which glyphs use accentColor
@@ -199,9 +198,6 @@ export function createAsciiRenderer(canvas) {
       gl.uniform1f(cu.uBlackPoint, s.blackPoint);
       gl.uniform1f(cu.uDither, s.dither);
       gl.uniform1i(cu.uInvert, s.invert ? 1 : 0);
-      gl.uniform1i(cu.uDecode, s.decode ? 1 : 0);
-      gl.uniform1f(cu.uPhase, s.phase);
-      gl.uniform1ui(cu.uSeed, s.seed >>> 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       // Pass 3: one textured quad per cell.

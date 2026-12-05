@@ -75,8 +75,6 @@ export const MOTIONS = [
   { name: "Off", value: "off" },
   { name: "Glitch", value: "glitch" },
   { name: "3D", value: "relief" },
-  // Glyphs scramble, settle into the image in a wave, then scramble again.
-  { name: "Decode", value: "decode" },
 ];
 export const VIDEO_FPS = 60;
 // First supported wins: MP4 shares best (iOS Photos); WebM elsewhere.
