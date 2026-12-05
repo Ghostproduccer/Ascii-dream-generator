@@ -11,9 +11,6 @@
 
   /* Minimum touch target size */
   --tap: 2.75rem;
-
-  /* Margin around the generator page on desktop. */
-  --generator-margin: 5rem;
 }
 
 *,

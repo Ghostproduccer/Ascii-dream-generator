@@ -36,7 +36,7 @@ const displayValue = computed({
 </template>
 
 <style scoped>
-/* Mobile: label and value share a row to save height in the drawer. */
+/* Label and value share a row, the slider below. */
 .container {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -69,18 +69,6 @@ label {
   .slider {
     height: var(--tap);
     padding-block: 0;
-  }
-}
-
-/* Desktop: label, slider and value stacked, as before. */
-@media (min-width: 900px) and (min-height: 600px) {
-  .container {
-    grid-template-columns: 1fr;
-    grid-template-areas:
-      "label"
-      "input"
-      "value";
-    align-items: stretch;
   }
 }
 </style>

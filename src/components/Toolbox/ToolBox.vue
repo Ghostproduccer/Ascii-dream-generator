@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { storeToRefs } from "pinia";
 import {
   CHAR_SIZE_RANGE,
-  DESKTOP_MEDIA_QUERY,
   DOWNLOAD_FORMATS,
   GLITCH_RANGE,
   LANDSCAPE_PHONE_MEDIA_QUERY,
@@ -32,14 +31,15 @@ const emit = defineEmits(["download"]);
 const { brightnessThreshold, invert, stretch, charSize, charSet, glitch, motion } =
   storeToRefs(useGeneratorStore());
 
-// Portrait phones: a bottom drawer. Desktop and landscape phones: an always-open panel.
+// Portrait phones: a bottom drawer. Landscape phones: an always-open side panel.
+// (Desktop uses TopBar instead.)
 const open = ref(false);
 const isPanel = ref(false);
 let panelQuery = null;
 const syncPanel = () => (isPanel.value = panelQuery.matches);
 
 onMounted(() => {
-  panelQuery = matchMedia(`${DESKTOP_MEDIA_QUERY}, ${LANDSCAPE_PHONE_MEDIA_QUERY}`);
+  panelQuery = matchMedia(LANDSCAPE_PHONE_MEDIA_QUERY);
   syncPanel();
   panelQuery.addEventListener("change", syncPanel);
 });
@@ -230,7 +230,7 @@ onBeforeUnmount(() => {
 
           <slot name="actions" />
 
-          <!-- Desktop only; mobile uses the Save menu in the drawer bar -->
+          <!-- Landscape side panel only; the drawer uses the Save menu in its bar -->
           <DropdownMenu
             class="desktop-download"
             :options="DOWNLOAD_FORMATS"
@@ -352,7 +352,7 @@ onBeforeUnmount(() => {
   display: none;
 }
 
-/* Inside the scrolling panel (drawer, side panel, desktop) an absolute list
+/* Inside the scrolling panel (drawer, side panel) an absolute list
    would be clipped: open it in place. */
 .drawer-content :deep(.dropdown-list--down) {
   position: static;
@@ -400,49 +400,6 @@ onBeforeUnmount(() => {
 
   .drawer-content {
     padding-block: 0.75rem;
-  }
-
-  .drawer-content .desktop-download {
-    display: block;
-  }
-}
-
-/* ---------- Desktop: today's side panel ---------- */
-@media (min-width: 900px) and (min-height: 600px) {
-  /* Exactly the height it is given (the canvas's); the controls spread over
-     it, and scroll inside it when they don't fit. */
-  .toolbox {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    padding: 2rem;
-    border: 1px solid var(--color-muted);
-  }
-
-  .drawer-bar {
-    display: none;
-  }
-
-  .drawer-body {
-    display: block;
-    flex: 1;
-    min-height: 0;
-  }
-
-  .drawer-inner,
-  .open .drawer-inner {
-    height: 100%;
-    max-height: none;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
-  .drawer-content {
-    min-height: 100%;
-    /* Room for focus outlines inside the scroll area. */
-    padding: 0.25rem;
-    justify-content: space-between;
-    gap: 1rem;
   }
 
   .drawer-content .desktop-download {

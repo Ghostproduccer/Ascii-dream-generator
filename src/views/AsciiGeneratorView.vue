@@ -3,7 +3,11 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { storeToRefs } from "pinia";
 import AsciiGeneratorSketch from "@/components/AsciiGeneratorSketch.vue";
 import ToolBox from "@/components/Toolbox/ToolBox.vue";
+import TopBar from "@/components/Toolbox/TopBar.vue";
+import { DESKTOP_MEDIA_QUERY } from "@/constants";
 import { useGeneratorStore } from "@/stores/generatorStore";
+import { useIdleHide } from "@/composables/useIdleHide";
+import { useMediaQuery } from "@/composables/useMediaQuery";
 
 const store = useGeneratorStore();
 const { source, brightnessThreshold, invert, stretch, charSize, charSet, glitch, motion } =
@@ -41,12 +45,34 @@ const progressPct = computed(() => Math.round((sketchRef.value?.progress ?? 0) *
 const togglePlay = () => sketchRef.value?.togglePlay();
 const stopRecording = () => sketchRef.value?.stopRecording();
 
-// Desktop: Space plays / pauses a video, unless a control has the focus.
+// ---- Desktop: full-screen canvas under an auto-hiding top bar ----
+const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY);
+const topBarRef = ref(null);
+const idle = useIdleHide({
+  delay: 2500,
+  enabled: () => isDesktop.value,
+  // Never while the bar is in use or a video records.
+  keepVisible: () => !!topBarRef.value?.busy?.() || !!sketchRef.value?.recording,
+});
+
+const toggleFullscreen = () => {
+  if (!document.fullscreenEnabled) return;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else document.documentElement.requestFullscreen().catch(() => {});
+};
+
+// Desktop: Space plays / pauses a video and F toggles fullscreen, unless a
+// control has the focus.
 const onKeydown = (event) => {
-  if (event.code !== "Space" || mediaKind.value !== "video") return;
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.target.closest?.("input, button, select, textarea, label, [role]")) return;
-  event.preventDefault();
-  togglePlay();
+  if (event.code === "Space" && mediaKind.value === "video") {
+    event.preventDefault();
+    togglePlay();
+  } else if (event.code === "KeyF" && isDesktop.value) {
+    event.preventDefault();
+    toggleFullscreen();
+  }
 };
 onMounted(() => window.addEventListener("keydown", onKeydown));
 onBeforeUnmount(() => {
@@ -92,6 +118,7 @@ function onDrop(event) {
 <template>
   <main
     class="layout"
+    :class="{ idle }"
     @dragenter="onDragEnter"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
@@ -138,7 +165,15 @@ function onDrop(event) {
     </div>
 
     <div class="toolbox-slot">
-      <ToolBox :recording="sketchRef?.recording ?? false" @download="onDownload">
+      <!-- Desktop: the top bar; phones: the bottom drawer / side panel. -->
+      <component
+        :is="isDesktop ? TopBar : ToolBox"
+        ref="topBarRef"
+        :recording="sketchRef?.recording ?? false"
+        v-bind="isDesktop ? { faded: idle } : {}"
+        @download="onDownload"
+        @fullscreen="toggleFullscreen"
+      >
         <template #actions>
           <div class="source-actions">
             <label class="custom-file-upload">
@@ -149,7 +184,7 @@ function onDrop(event) {
           </div>
           <p v-if="sourceError" class="source-error" role="alert">{{ sourceError }}</p>
         </template>
-      </ToolBox>
+      </component>
     </div>
   </main>
 </template>
@@ -335,66 +370,45 @@ button.custom-file-upload {
   }
 }
 
-/* ---------- Desktop: canvas + toolbox, centred and aligned as one group ---------- */
+/* ---------- Desktop: the largest 4:3 canvas that fits the window, the top bar floats over it ---------- */
 @media (min-width: 900px) and (min-height: 600px) {
   .layout {
-    --toolbox-w: 20rem;
-    --columns-gap: 2rem;
-    /* #app shrinks its child to fit, so the layout claims the full width; it
-       is the container the canvas measures its free width against.
-       #app provides the margin around the page (--generator-margin). */
-    width: 100%;
-    container-type: inline-size;
-    flex-direction: row;
-    justify-content: center;
-    /* Both columns share their top and bottom edges: the toolbox stretches
-       to the canvas's height (see .toolbox-slot). */
-    align-items: stretch;
-    gap: var(--columns-gap);
-    padding: 0;
+    position: fixed;
+    inset: 0;
+    display: block;
     height: auto;
-    overflow: visible;
-    overscroll-behavior: auto;
   }
 
-  /* Hugs the canvas, so the group (canvas + toolbox) is what gets centred. */
   .stage {
-    flex: none;
-    container-type: normal;
-    display: block;
+    height: 100%;
     padding-top: 0;
   }
 
-  /* The largest framed 4:3 canvas that fits beside the toolbox and within
-     one window height. */
-  .canvas {
-    width: max(
-      0px,
-      min(
-        100cqw - var(--toolbox-w) - var(--columns-gap),
-        (100dvh - 2 * var(--generator-margin) - var(--frame)) * var(--ratio) + var(--frame)
-      )
-    );
+  /* As big as the window allows at 4:3, centred, no frame (the base rule). */
+
+  /* Idle: the cursor and the play button fade away with the bar. */
+  .layout.idle {
+    cursor: none;
   }
 
   .canvas-overlay {
-    --overlay-inset: calc(0.5rem + 1px + 0.5rem);
+    --overlay-inset: 1.25rem;
+    transition: opacity 0.45s ease;
   }
 
-  /* Matches the Download menu below it. */
+  .layout.idle .canvas-overlay {
+    opacity: 0;
+  }
+
+  .source-actions {
+    grid-template-columns: 1fr;
+  }
+
   .custom-file-upload {
     justify-content: flex-start;
     min-height: 0;
-    padding: 0.4em 0.6em;
-    border-color: var(--color-muted);
-  }
-
-  /* Size containment: the toolbox's content never sets the row's height, so
-     the canvas alone does and the toolbox scrolls inside it. */
-  .toolbox-slot {
-    flex: none;
-    width: var(--toolbox-w);
-    contain: size;
+    padding: 0.5em 0.8em;
+    border-color: rgb(163 163 163 / 0.45);
   }
 }
 </style>
