@@ -12,7 +12,6 @@ export const useGeneratorStore = defineStore("generator", () => {
   const source = shallowRef(null);
   const contrast = ref(DEFAULT_SETTINGS.contrast);
   const blackPoint = ref(DEFAULT_SETTINGS.blackPoint);
-  const tones = ref(DEFAULT_SETTINGS.tones);
   const invert = ref(DEFAULT_SETTINGS.invert);
   const stretch = ref(DEFAULT_SETTINGS.stretch);
   const charSize = ref(DEFAULT_SETTINGS.charSize);
@@ -60,7 +59,6 @@ export const useGeneratorStore = defineStore("generator", () => {
     source,
     contrast,
     blackPoint,
-    tones,
     invert,
     stretch,
     charSize,

@@ -6,7 +6,7 @@ import ToolBox from "@/components/Toolbox/ToolBox.vue";
 import { useGeneratorStore } from "@/stores/generatorStore";
 
 const store = useGeneratorStore();
-const { source, contrast, blackPoint, tones, invert, stretch, charSize, charSet, glitch, motion } =
+const { source, contrast, blackPoint, invert, stretch, charSize, charSet, glitch, motion } =
   storeToRefs(store);
 const sketchRef = ref(null);
 const sourceError = ref("");
@@ -104,7 +104,6 @@ function onDrop(event) {
           :source="source"
           :contrast="contrast"
           :black-point="blackPoint"
-          :tones="tones"
           :invert="invert"
           :stretch="stretch"
           :glitch="glitch"

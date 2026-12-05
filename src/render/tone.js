@@ -52,27 +52,6 @@ export const smoothLevels = (prev, next, k) =>
     : { ...next };
 
 /**
- * Indices of `n` glyphs spread evenly over the ink range (`coverage` sorted,
- * 0..1), always keeping the lightest and the densest. All of them when n
- * covers the charset.
- */
-export function pickTones(coverage, n) {
-  const count = coverage.length;
-  if (n >= count) return coverage.map((_, i) => i);
-  const used = new Set();
-  for (let k = 0; k < n; k++) {
-    const target = n > 1 ? k / (n - 1) : 0;
-    let best = -1;
-    for (let i = 0; i < count; i++) {
-      if (used.has(i)) continue;
-      if (best < 0 || Math.abs(coverage[i] - target) < Math.abs(coverage[best] - target)) best = i;
-    }
-    used.add(best);
-  }
-  return [...used].sort((a, b) => a - b);
-}
-
-/**
  * Orders glyphs from least to most ink and rescales their coverage to 0..1,
  * so the charset spans the whole tone range in steps that match the font.
  * Equal coverages keep their charset order.

@@ -259,6 +259,8 @@ precision highp float;
 uniform sampler2D uAtlas;
 uniform int uCount;
 uniform float uTilePx;
+uniform int uAccentFrom; // glyphs from this index up are drawn in uAccent
+uniform vec3 uAccent;
 
 in vec2 vUv;
 flat in float vGlyph;
@@ -271,5 +273,6 @@ void main() {
   float a = texture(uAtlas, vec2((vGlyph + local.x) / float(uCount), local.y)).a;
   if (a <= 0.0) discard;
   // Additive blend: order-independent, and overlapping glyphs glow in 3D.
-  outColor = vec4(vec3(a), a);
+  vec3 color = vGlyph >= float(uAccentFrom) ? uAccent : vec3(1.0);
+  outColor = vec4(color * a, a);
 }`;

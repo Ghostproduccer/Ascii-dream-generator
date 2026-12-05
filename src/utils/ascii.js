@@ -26,7 +26,8 @@ export const fitRect = (w, h, W, H, stretch) => {
   return { x: (W - width) / 2, y: (H - height) / 2, width, height };
 };
 
-export const buildSvg = ({ lines, width, height, charSize, tileW, tileH }) => {
+// accent (optional): { chars: Set, color } drawn in that colour instead of white.
+export const buildSvg = ({ lines, width, height, charSize, tileW, tileH, accent }) => {
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">`,
     `<style>@font-face { font-family: 'SourceCodePro-ASCII'; src: url('${FONT_URL}'); font-weight: bold; }</style>`,
@@ -38,7 +39,8 @@ export const buildSvg = ({ lines, width, height, charSize, tileW, tileH }) => {
     Array.from(line).forEach((char, col) => {
       if (char === " ") return;
       const x = (col * tileW + tileW / 2).toFixed(1);
-      parts.push(`<text x="${x}" y="${y}">${escapeXML(char)}</text>`);
+      const fill = accent?.chars.has(char) ? ` fill="${accent.color}"` : "";
+      parts.push(`<text x="${x}" y="${y}"${fill}>${escapeXML(char)}</text>`);
     });
   });
 

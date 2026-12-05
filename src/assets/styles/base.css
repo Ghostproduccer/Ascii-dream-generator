@@ -4,6 +4,8 @@
   --color-secondary: #474747;
   --color-primary: #eeeeee;
   --color-muted: #a3a3a3;
+  /* The one accent (ACCENT_COLOR in constants.js). */
+  --color-accent: #ff7a1a;
 
   /* Typography */
   --font-base: "Courier", monospace;

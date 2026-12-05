@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeLevels, luma, pickTones, smoothLevels, sortByCoverage } from "./tone";
+import { computeLevels, luma, smoothLevels, sortByCoverage } from "./tone";
 
 const pixels = (...values) => {
   const rgba = new Uint8ClampedArray(values.length * 4);
@@ -77,26 +77,5 @@ describe("sortByCoverage", () => {
 
   it("handles a charset with no contrast", () => {
     expect(sortByCoverage(["a", "b"], [0.2, 0.2]).coverage).toEqual([0, 0]);
-  });
-});
-
-describe("pickTones", () => {
-  const coverage = [0, 0.1, 0.2, 0.3, 0.45, 0.5, 0.7, 0.9, 1];
-
-  it("keeps the lightest and densest glyphs for two tones", () => {
-    expect(pickTones(coverage, 2)).toEqual([0, 8]);
-  });
-
-  it("spreads tones evenly over the ink range", () => {
-    expect(pickTones(coverage, 3)).toEqual([0, 5, 8]);
-  });
-
-  it("returns every glyph when there are enough tones", () => {
-    expect(pickTones(coverage, 20)).toHaveLength(coverage.length);
-  });
-
-  it("never picks the same glyph twice", () => {
-    const picked = pickTones([0, 0.01, 0.02, 1], 3);
-    expect(new Set(picked).size).toBe(3);
   });
 });

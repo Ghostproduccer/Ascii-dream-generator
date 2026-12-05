@@ -5,8 +5,9 @@ import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   MOTION_LOOP_SECONDS,
+  ACCENT_COLOR,
+  CHARSETS,
   PIXEL_DENSITY,
-  TONES_ALL,
   VIDEO_FPS,
   VIDEO_TYPES,
 } from "@/constants";
@@ -16,7 +17,7 @@ import { usePinchZoom } from "@/composables/usePinchZoom";
 import { EMPTY_CELL, MAX_GLYPHS, createAsciiRenderer } from "@/render/asciiRenderer";
 import { IDENTITY, reliefCamera } from "@/render/camera";
 import { buildGlyphAtlas, loadGlyphFont, measureGlyphs } from "@/render/glyphAtlas";
-import { computeLevels, pickTones, smoothLevels, sortByCoverage } from "@/render/tone";
+import { computeLevels, smoothLevels, sortByCoverage } from "@/render/tone";
 
 const props = defineProps({
   // { kind: "image" | "video", url } | { kind: "webcam", stream, mirrored }
@@ -24,9 +25,6 @@ const props = defineProps({
   // 0..100 each; contrast 50 = neutral.
   contrast: { type: Number, default: 50 },
   blackPoint: { type: Number, default: 10 },
-  // Glyphs of the charset used, spread over the ink range; fewer than the
-  // charset has dither between them.
-  tones: { type: Number, default: TONES_ALL },
   invert: { type: Boolean, default: false },
   // true: stretched to fill the canvas; false: the whole image fits in it.
   stretch: { type: Boolean, default: true },
@@ -75,7 +73,9 @@ let sourceCtx = null;
 let statsCtx = null; // a tiny copy of the source, read back for auto-levels
 let levels = { lo: 0, hi: 1 };
 let glyphChars = []; // the glyphs the atlas holds, from least ink
-let dithered = false; // fewer tones than the charset has
+let dithered = false; // the charset asks for dithering
+let accentFrom = 0; // glyphs from this index up are drawn in the accent colour
+const ACCENT_RGB = [1, 3, 5].map((i) => parseInt(ACCENT_COLOR.slice(i, i + 2), 16) / 255);
 let frameDirty = false; // a new video frame is waiting to be uploaded
 let loadToken = 0; // bumps on every source change, so stale loads give up
 let liveRecorder = null;
@@ -97,17 +97,17 @@ function ensureAtlas(cols) {
   // Ordered by measured ink, so tones step evenly whatever the charset order.
   const { chars, coverages } = measureGlyphs(props.charSet, fontFamily);
   const sorted = sortByCoverage(chars.slice(0, MAX_GLYPHS), coverages.slice(0, MAX_GLYPHS));
-  const keep = pickTones(sorted.coverage, props.tones);
-  glyphChars = keep.map((i) => sorted.chars[i]);
-  dithered = keep.length < sorted.chars.length;
+  glyphChars = sorted.chars;
+  const info = CHARSETS.find((c) => c.value === props.charSet) ?? {};
+  dithered = !!info.dither;
+  accentFrom = glyphChars.length - (info.accent ?? 0);
   const { canvas: atlas, count } = buildGlyphAtlas(
     glyphChars,
     tilePx,
     props.charSize * PIXEL_DENSITY,
     fontFamily,
   );
-  const coverage = keep.map((i) => sorted.coverage[i]);
-  renderer.setAtlas(atlas, count, tilePx, coverage);
+  renderer.setAtlas(atlas, count, tilePx, sorted.coverage);
   atlasDirty = false;
 }
 
@@ -135,6 +135,8 @@ function drawNow() {
     contrast: props.contrast / 100,
     blackPoint: (props.blackPoint / 100) * BLACK_POINT_MAX,
     dither: dithered ? 1 : 0,
+    accentFrom,
+    accentColor: ACCENT_RGB,
     invert: props.invert,
     strength: props.glitch / 100,
     seed,
@@ -362,6 +364,7 @@ function currentLines() {
     width: CANVAS_WIDTH,
     height: CANVAS_HEIGHT,
     charSize: props.charSize,
+    accent: { chars: new Set(glyphChars.slice(accentFrom)), color: ACCENT_COLOR },
     tileW,
     tileH,
   };
@@ -622,7 +625,7 @@ watch(
   },
 );
 watch(
-  () => [props.charSet, props.charSize, props.tones],
+  () => [props.charSet, props.charSize],
   () => {
     atlasDirty = true;
     requestDraw();

@@ -18,7 +18,12 @@ const index = computed(() =>
 const current = computed(() => props.options[index.value]);
 const pad = (n) => String(n).padStart(2, "0");
 // The set's own glyphs, densest first, minus the trailing space.
-const preview = computed(() => Array.from(current.value.value.trimEnd()).slice(0, 12).join(""));
+// The first `accent` glyphs (written densest first) show in the accent colour.
+const preview = computed(() =>
+  Array.from(current.value.value.trimEnd())
+    .slice(0, 12)
+    .map((char, i) => ({ char, accent: i < (current.value.accent ?? 0) })),
+);
 
 const step = (delta) => {
   const n = props.options.length;
@@ -52,7 +57,9 @@ function onKeydown(event) {
         <span class="num">{{ pad(index + 1) }}/{{ pad(options.length) }}</span>
         <span :id="`${id}-name`" class="name">{{ current.name }}</span>
       </div>
-      <div class="glyphs" aria-hidden="true">{{ preview }}</div>
+      <div class="glyphs" aria-hidden="true">
+        <span v-for="(g, i) in preview" :key="i" :class="{ accent: g.accent }">{{ g.char }}</span>
+      </div>
     </div>
     <div class="buttons">
       <button type="button" class="rack-btn" :aria-label="`Previous ${label}`" @click="step(-1)">
@@ -111,6 +118,10 @@ function onKeydown(event) {
   white-space: nowrap;
   overflow: hidden;
   color: var(--color-primary);
+}
+
+.glyphs .accent {
+  color: var(--color-accent);
 }
 
 .buttons {

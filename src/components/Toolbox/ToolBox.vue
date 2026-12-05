@@ -10,8 +10,6 @@ import {
   DOWNLOAD_FORMATS,
   GLITCH_RANGE,
   LANDSCAPE_PHONE_MEDIA_QUERY,
-  TONES_ALL,
-  TONES_MIN,
 } from "@/constants";
 import { useGeneratorStore } from "@/stores/generatorStore";
 import LcdStepper from "./LcdStepper.vue";
@@ -33,16 +31,8 @@ defineProps({
 
 const emit = defineEmits(["download"]);
 
-const { contrast, blackPoint, tones, invert, stretch, charSize, charSet, glitch, motion } =
+const { contrast, blackPoint, invert, stretch, charSize, charSet, glitch, motion } =
   storeToRefs(useGeneratorStore());
-
-// Tones runs from 2 to the charset's glyph count; the top stores TONES_ALL, so
-// "every glyph" carries over to a charset of any size.
-const glyphCount = computed(() => Math.max(TONES_MIN + 1, Array.from(charSet.value).length));
-const tonesSlider = computed({
-  get: () => Math.min(tones.value, glyphCount.value),
-  set: (v) => (tones.value = v >= glyphCount.value ? TONES_ALL : v),
-});
 
 // Portrait phones: a bottom drawer. Desktop and landscape phones: an always-open panel.
 const open = ref(false);
@@ -221,8 +211,6 @@ onBeforeUnmount(() => {
             :min="BLACK_POINT_RANGE.min"
             :max="BLACK_POINT_RANGE.max"
           />
-
-          <SliderComponent v-model="tonesSlider" label="Tones" :min="TONES_MIN" :max="glyphCount" />
 
           <SliderComponent
             v-model="charSize"

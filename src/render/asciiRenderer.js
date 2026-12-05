@@ -145,6 +145,8 @@ export function createAsciiRenderer(canvas) {
      * @param {number} s.contrast    0..1, 0.5 = neutral
      * @param {number} s.blackPoint  0..1 of ink that stays empty
      * @param {number} s.dither      0..1 Bayer strength
+     * @param {number} [s.accentFrom]  glyph index from which glyphs use accentColor
+     * @param {number[]} [s.accentColor] rgb 0..1
      * @param {boolean} s.invert
      * @param {number} s.strength    glitch 0..1
      * @param {number} s.seed        uint32 glitch pattern
@@ -211,6 +213,8 @@ export function createAsciiRenderer(canvas) {
       gl.uniform1f(gu.uTilePx, atlas.tilePx);
       gl.uniformMatrix4fv(gu.uViewProj, false, s.viewProj);
       gl.uniform1f(gu.uDepth, s.depth);
+      gl.uniform1i(gu.uAccentFrom, s.accentFrom ?? atlas.count);
+      gl.uniform3fv(gu.uAccent, s.accentColor ?? [1, 1, 1]);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.cols * s.rows);
       gl.activeTexture(gl.TEXTURE0);
     },
