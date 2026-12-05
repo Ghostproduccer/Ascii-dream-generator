@@ -6,20 +6,19 @@ import {
   CHAR_SIZE_RANGE,
   CHARSETS,
   CONTRAST_RANGE,
-  DEFAULT_SETTINGS,
   DESKTOP_MEDIA_QUERY,
   DOWNLOAD_FORMATS,
   GLITCH_RANGE,
   LANDSCAPE_PHONE_MEDIA_QUERY,
-  MOTIONS,
   TONES_ALL,
   TONES_MIN,
 } from "@/constants";
 import { useGeneratorStore } from "@/stores/generatorStore";
-import { useMediaQuery } from "@/composables/useMediaQuery";
 import LcdStepper from "./LcdStepper.vue";
-import LedButton from "./LedButton.vue";
-import RackFader from "./RackFader.vue";
+import DropdownMenu from "./DropdownMenu.vue";
+import ToggleSwitch from "./ToggleSwitch.vue";
+import MotionSelect from "./MotionSelect.vue";
+import SliderComponent from "./SliderComponent.vue";
 
 // Movement (px) before a press on the drawer bar becomes a drag instead of a tap.
 const DRAG_SLOP = 6;
@@ -27,15 +26,12 @@ const DRAG_SLOP = 6;
 const FLING_VELOCITY = 0.4;
 const SETTLE_MS = 300;
 
-const props = defineProps({
-  // "loop" | "file" | "live" while a video records, else null.
-  recordingKind: { type: String, default: null },
-  progress: { type: Number, default: 0 }, // 0..1 through a whole-video recording
-  // "image" | "video" | "webcam" | null: what REC will record.
-  mediaKind: { type: String, default: null },
+defineProps({
+  // A video is being recorded: the save menus say so.
+  recording: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(["download", "stop-recording", "fullscreen"]);
+const emit = defineEmits(["download"]);
 
 const { contrast, blackPoint, tones, invert, stretch, charSize, charSet, glitch, motion } =
   storeToRefs(useGeneratorStore());
@@ -43,91 +39,25 @@ const { contrast, blackPoint, tones, invert, stretch, charSize, charSet, glitch,
 // Tones runs from 2 to the charset's glyph count; the top stores TONES_ALL, so
 // "every glyph" carries over to a charset of any size.
 const glyphCount = computed(() => Math.max(TONES_MIN + 1, Array.from(charSet.value).length));
-const tonesFader = computed({
+const tonesSlider = computed({
   get: () => Math.min(tones.value, glyphCount.value),
   set: (v) => (tones.value = v >= glyphCount.value ? TONES_ALL : v),
 });
 
-// ---- Modules: shown stacked in the side panel, one at a time (tabs) in the drawer ----
-const MODULES = [
-  { id: "source", name: "Source" },
-  { id: "tone", name: "Tone" },
-  { id: "chars", name: "Chars" },
-  { id: "motion", name: "Motion" },
-  { id: "out", name: "Save" },
-];
-const tab = ref("tone");
-
 // Portrait phones: a bottom drawer. Desktop and landscape phones: an always-open panel.
-const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY);
-const isLandscapePhone = useMediaQuery(LANDSCAPE_PHONE_MEDIA_QUERY);
-const isPanel = computed(() => isDesktop.value || isLandscapePhone.value);
-const faderOrientation = computed(() => (isDesktop.value ? "vertical" : "horizontal"));
 const open = ref(false);
+const isPanel = ref(false);
+let panelQuery = null;
+const syncPanel = () => (isPanel.value = panelQuery.matches);
+
+onMounted(() => {
+  panelQuery = matchMedia(`${DESKTOP_MEDIA_QUERY}, ${LANDSCAPE_PHONE_MEDIA_QUERY}`);
+  syncPanel();
+  panelQuery.addEventListener("change", syncPanel);
+});
 
 // Closed drawer: keep its controls out of the tab order and accessibility tree.
 const bodyHidden = computed(() => !open.value && !isPanel.value);
-const moduleVisible = (id) => isPanel.value || tab.value === id;
-
-// ---- Output: the REC button follows the recording state ----
-const recording = computed(() => props.recordingKind !== null);
-const recLabel = computed(() => {
-  switch (props.recordingKind) {
-    case "live":
-      return "■ Stop rec";
-    case "file":
-      return `Rec ${Math.round(props.progress * 100)}%`;
-    case "loop":
-      return "Rec…";
-    default:
-      return "Rec video";
-  }
-});
-const recHint = computed(() => {
-  switch (props.mediaKind) {
-    case "webcam":
-      return "Records until you press stop";
-    case "video":
-      return "Records the whole video";
-    default:
-      return "Records one seamless 4s loop";
-  }
-});
-const stillFormats = DOWNLOAD_FORMATS.filter((f) => f.value !== "video");
-
-const onRec = () => {
-  if (props.recordingKind === "live") emit("stop-recording");
-  else if (!recording.value) emit("download", "video");
-};
-
-// ---- Browser fullscreen (side panel header) ----
-const canFullscreen = typeof document !== "undefined" && !!document.fullscreenEnabled;
-const isFullscreen = ref(false);
-const syncFullscreen = () => (isFullscreen.value = !!document.fullscreenElement);
-
-onMounted(() => document.addEventListener("fullscreenchange", syncFullscreen));
-
-// ---- Motion radio group: arrow keys move the choice, like native radios ----
-function onMotionKeydown(event) {
-  const keys = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
-  if (!(event.key in keys)) return;
-  event.preventDefault();
-  const i = MOTIONS.findIndex((m) => m.value === motion.value);
-  const next = (i + keys[event.key] + MOTIONS.length) % MOTIONS.length;
-  motion.value = MOTIONS[next].value;
-  event.currentTarget.querySelectorAll("[role=radio]")[next]?.focus();
-}
-
-// ---- Drawer tabs: arrow keys move between tabs ----
-function onTabsKeydown(event) {
-  const keys = { ArrowLeft: -1, ArrowRight: 1 };
-  if (!(event.key in keys)) return;
-  event.preventDefault();
-  const i = MODULES.findIndex((m) => m.id === tab.value);
-  const next = (i + keys[event.key] + MODULES.length) % MODULES.length;
-  tab.value = MODULES[next].id;
-  event.currentTarget.querySelectorAll("[role=tab]")[next]?.focus();
-}
 
 // ---- Drawer drag: the sheet follows the finger, then settles open or closed ----
 const body = ref(null);
@@ -193,9 +123,9 @@ function onPointerUp(event) {
   removeWindowListeners();
   const current = drag;
   drag = null;
-  if (!current?.moving) return; // a tap: the tab's click handler acts
+  if (!current?.moving) return; // a tap: the click handler toggles
 
-  swiped = true; // the click that may follow must not act too
+  swiped = true; // the click that may follow must not toggle it back
   // Stale velocity if the finger rested before lifting.
   const velocity = event.timeStamp - current.lastTime > 100 ? 0 : current.velocity;
   const next =
@@ -211,7 +141,8 @@ function onPointerUp(event) {
 
 const onPointerDown = (event) => {
   swiped = false;
-  if (isPanel.value) return;
+  // The Save menu handles its own taps.
+  if (isPanel.value || event.target.closest(".save-menu")) return;
   const maxHeight = openHeight();
   // Starts from where the sheet is right now (it may still be settling).
   const startHeight = body.value.getBoundingClientRect().height;
@@ -232,34 +163,18 @@ const onPointerDown = (event) => {
   window.addEventListener("pointercancel", onPointerUp);
 };
 
-const setOpen = (value) => {
+const onToggleClick = () => {
+  if (swiped) {
+    swiped = false;
+    return;
+  }
   clearTimeout(settleTimer);
   clearBodyStyle();
-  open.value = value;
-};
-
-// A tab opens the drawer on its module; the open module's tab closes it.
-const onTabClick = (id) => {
-  if (swiped) {
-    swiped = false;
-    return;
-  }
-  if (open.value && tab.value === id) return setOpen(false);
-  tab.value = id;
-  if (!open.value) setOpen(true);
-};
-
-// The grip toggles too (and is the drag handle's visible affordance).
-const onGripClick = () => {
-  if (swiped) {
-    swiped = false;
-    return;
-  }
-  setOpen(!open.value);
+  open.value = !open.value;
 };
 
 onBeforeUnmount(() => {
-  document.removeEventListener("fullscreenchange", syncFullscreen);
+  panelQuery?.removeEventListener("change", syncPanel);
   removeWindowListeners();
   clearTimeout(settleTimer);
 });
@@ -267,195 +182,82 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="toolbox" :class="{ open }" aria-label="Controls">
+    <!-- Mobile only -->
     <span ref="maxProbe" class="max-probe" aria-hidden="true"></span>
-
-    <!-- Side panel header -->
-    <header class="rack-head">
-      <span class="head-label">Controls</span>
-      <button
-        v-if="canFullscreen"
-        type="button"
-        class="rack-btn icon"
-        :aria-label="isFullscreen ? 'Exit fullscreen' : 'Fullscreen'"
-        :title="isFullscreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)'"
-        @click="emit('fullscreen')"
-      >
-        {{ isFullscreen ? "✕" : "⛶" }}
-      </button>
-    </header>
-
-    <!-- Drawer bar (portrait phones): grip + module tabs -->
     <div class="drawer-bar" @pointerdown="onPointerDown">
+      <span class="grip" aria-hidden="true">═══</span>
       <button
         type="button"
-        class="grip"
+        class="drawer-toggle"
         :aria-expanded="open"
         aria-controls="toolbox-body"
-        :aria-label="open ? 'Close controls' : 'Open controls'"
-        @click="onGripClick"
+        @click="onToggleClick"
       >
-        <span aria-hidden="true"></span>
+        ⚙ Controls {{ open ? "▾" : "▴" }}
       </button>
-      <div class="tabs" role="tablist" aria-label="Control modules" @keydown="onTabsKeydown">
-        <button
-          v-for="m in MODULES"
-          :id="`tab-${m.id}`"
-          :key="m.id"
-          type="button"
-          class="tab"
-          role="tab"
-          :aria-selected="tab === m.id"
-          :aria-controls="`module-${m.id}`"
-          :tabindex="tab === m.id ? 0 : -1"
-          @click="onTabClick(m.id)"
-        >
-          {{ m.name }}
-          <span v-if="m.id === 'out' && recording" class="tab-led" aria-label="recording"></span>
-        </button>
-      </div>
+      <DropdownMenu
+        class="save-menu"
+        :options="DOWNLOAD_FORMATS"
+        :placeholder="recording ? 'Recording…' : 'Save ⬇'"
+        label="Save"
+        placement="up"
+        @select="emit('download', $event)"
+      />
     </div>
 
     <div id="toolbox-body" ref="body" class="drawer-body" :inert="bodyHidden">
       <div class="drawer-inner">
-        <div class="rack">
-          <!-- 01 SOURCE -->
-          <section
-            v-show="moduleVisible('source')"
-            id="module-source"
-            class="module"
-            :role="isPanel ? 'region' : 'tabpanel'"
-            :aria-labelledby="isPanel ? 'head-source' : 'tab-source'"
-          >
-            <h2 id="head-source" class="module-head">Source</h2>
-            <slot name="source" />
-          </section>
+        <div class="drawer-content">
+          <SliderComponent
+            v-model="contrast"
+            label="Contrast"
+            :min="CONTRAST_RANGE.min"
+            :max="CONTRAST_RANGE.max"
+          />
 
-          <!-- 02 TONE -->
-          <section
-            v-show="moduleVisible('tone')"
-            id="module-tone"
-            class="module"
-            :role="isPanel ? 'region' : 'tabpanel'"
-            :aria-labelledby="isPanel ? 'head-tone' : 'tab-tone'"
-          >
-            <h2 id="head-tone" class="module-head">Tone</h2>
-            <div class="faders" :class="faderOrientation">
-              <RackFader
-                v-model="contrast"
-                label="Contrast"
-                :min="CONTRAST_RANGE.min"
-                :max="CONTRAST_RANGE.max"
-                :default-value="DEFAULT_SETTINGS.contrast"
-                :orientation="faderOrientation"
-              />
-              <RackFader
-                v-model="blackPoint"
-                label="Black"
-                :min="BLACK_POINT_RANGE.min"
-                :max="BLACK_POINT_RANGE.max"
-                :default-value="DEFAULT_SETTINGS.blackPoint"
-                :orientation="faderOrientation"
-              />
-              <!-- Fewer tones than the charset has: dithered between them. -->
-              <RackFader
-                v-model="tonesFader"
-                label="Tones"
-                :min="TONES_MIN"
-                :max="glyphCount"
-                :default-value="glyphCount"
-                :orientation="faderOrientation"
-              />
-            </div>
-            <div class="pair">
-              <LedButton label="Invert" :on="invert" @press="invert = !invert" />
-              <!-- On (default): stretched to fill the canvas; off: the whole image fits. -->
-              <LedButton label="Stretch" :on="stretch" @press="stretch = !stretch" />
-            </div>
-          </section>
+          <SliderComponent
+            v-model="blackPoint"
+            label="Black point"
+            :min="BLACK_POINT_RANGE.min"
+            :max="BLACK_POINT_RANGE.max"
+          />
 
-          <!-- 03 CHARS -->
-          <section
-            v-show="moduleVisible('chars')"
-            id="module-chars"
-            class="module"
-            :role="isPanel ? 'region' : 'tabpanel'"
-            :aria-labelledby="isPanel ? 'head-chars' : 'tab-chars'"
-          >
-            <h2 id="head-chars" class="module-head">Chars</h2>
-            <LcdStepper v-model="charSet" :options="CHARSETS" label="Character set" />
-            <RackFader
-              v-model="charSize"
-              label="Definition"
-              :min="CHAR_SIZE_RANGE.min"
-              :max="CHAR_SIZE_RANGE.max"
-              :default-value="DEFAULT_SETTINGS.charSize"
-              orientation="horizontal"
-              inverted
-            />
-          </section>
+          <SliderComponent v-model="tonesSlider" label="Tones" :min="TONES_MIN" :max="glyphCount" />
 
-          <!-- 04 MOTION -->
-          <section
-            v-show="moduleVisible('motion')"
-            id="module-motion"
-            class="module"
-            :role="isPanel ? 'region' : 'tabpanel'"
-            :aria-labelledby="isPanel ? 'head-motion' : 'tab-motion'"
-          >
-            <h2 id="head-motion" class="module-head">Motion</h2>
-            <RackFader
-              v-model="glitch"
-              label="Glitch"
-              :min="GLITCH_RANGE.min"
-              :max="GLITCH_RANGE.max"
-              :default-value="DEFAULT_SETTINGS.glitch"
-              orientation="horizontal"
-            />
-            <div class="triple" role="radiogroup" aria-label="Motion" @keydown="onMotionKeydown">
-              <LedButton
-                v-for="m in MOTIONS"
-                :key="m.value"
-                :label="m.name"
-                :on="motion === m.value"
-                radio
-                @press="motion = m.value"
-              />
-            </div>
-          </section>
+          <SliderComponent
+            v-model="charSize"
+            label="Definition"
+            :min="CHAR_SIZE_RANGE.min"
+            :max="CHAR_SIZE_RANGE.max"
+            inverted
+          />
 
-          <!-- 05 OUTPUT -->
-          <section
-            v-show="moduleVisible('out')"
-            id="module-out"
-            class="module"
-            :role="isPanel ? 'region' : 'tabpanel'"
-            :aria-labelledby="isPanel ? 'head-out' : 'tab-out'"
-          >
-            <h2 id="head-out" class="module-head">Save</h2>
-            <div class="formats">
-              <button
-                v-for="f in stillFormats"
-                :key="f.value"
-                type="button"
-                class="rack-btn"
-                :disabled="recording"
-                :aria-label="`Save ${f.name}`"
-                @click="emit('download', f.value)"
-              >
-                {{ f.name }}
-              </button>
-            </div>
-            <button
-              type="button"
-              class="rack-btn rec"
-              :class="{ active: recording }"
-              :disabled="recording && recordingKind !== 'live'"
-              @click="onRec"
-            >
-              <span class="rec-led" aria-hidden="true"></span>{{ recLabel }}
-            </button>
-            <p class="hint">{{ recHint }}</p>
-          </section>
+          <SliderComponent
+            v-model="glitch"
+            label="Glitch"
+            :min="GLITCH_RANGE.min"
+            :max="GLITCH_RANGE.max"
+          />
+
+          <LcdStepper v-model="charSet" :options="CHARSETS" label="Character set" />
+
+          <MotionSelect v-model="motion" :placement="isPanel ? 'down' : 'up'" />
+
+          <ToggleSwitch v-model="invert" label="Invert" />
+
+          <!-- On (default): stretched to fill the canvas; off: the whole image fits. -->
+          <ToggleSwitch v-model="stretch" label="Stretch" />
+
+          <slot name="actions" />
+
+          <!-- Desktop only; mobile uses the Save menu in the drawer bar -->
+          <DropdownMenu
+            class="desktop-download"
+            :options="DOWNLOAD_FORMATS"
+            :placeholder="recording ? 'Recording…' : 'Download ⬇'"
+            label="Download"
+            @select="emit('download', $event)"
+          />
         </div>
       </div>
     </div>
@@ -463,7 +265,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* ---------- Mobile (base): bottom drawer with module tabs ---------- */
+/* ---------- Mobile (base): bottom drawer ---------- */
 .toolbox {
   /* Open drawer height: everything left below the full-width 4:3 canvas
      (screen - canvas - notch - this bar and its paddings/borders), so it
@@ -489,12 +291,11 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-.rack-head {
-  display: none;
-}
-
 .drawer-bar {
   position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
   padding-top: 1rem;
   /* Vertical drags here are swipes, not page scrolls. */
   touch-action: none;
@@ -502,63 +303,38 @@ onBeforeUnmount(() => {
 
 .grip {
   position: absolute;
-  top: 0;
+  top: 0.15rem;
   left: 50%;
   transform: translateX(-50%);
-  width: 4rem;
-  height: 1rem;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  background: none;
-  cursor: pointer;
-}
-
-.grip span {
-  width: 2.25rem;
-  height: 3px;
-  background: var(--color-secondary);
-}
-
-.tabs {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  border: 1px solid var(--color-muted);
-}
-
-.tab {
-  position: relative;
-  min-height: var(--tap);
-  padding: 0 0.25rem;
-  font: inherit;
-  font-size: 0.8rem;
-  letter-spacing: inherit;
+  font-size: 0.7rem;
+  line-height: 1;
+  letter-spacing: 0;
   color: var(--color-muted);
+  pointer-events: none;
+}
+
+.drawer-toggle {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: var(--tap);
+  padding: 0.4em 0;
+  text-align: left;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
   background: none;
-  border-left: 1px solid var(--color-muted);
   cursor: pointer;
   user-select: none;
 }
 
-.tab:first-child {
-  border-left: none;
-}
-
-/* The open module: inverted, like the original buttons' hover. */
-.open .tab[aria-selected="true"] {
-  color: var(--color-background);
-  font-weight: bold;
-  background: var(--color-muted);
-}
-
-.tab-led {
-  position: absolute;
-  top: 0.4rem;
-  right: 0.4rem;
-  width: 0.4rem;
-  height: 0.4rem;
-  background: var(--color-accent);
-  animation: blink 1s steps(1) infinite;
+.drawer-bar .save-menu {
+  flex: none;
+  width: auto;
+  min-width: 6rem;
+  white-space: nowrap;
 }
 
 /* 0fr -> 1fr animates the drawer to its content height. */
@@ -584,134 +360,44 @@ onBeforeUnmount(() => {
   overscroll-behavior: contain;
 }
 
-.rack {
+.drawer-content {
   display: flex;
   flex-direction: column;
+  gap: 0.75rem;
   /* Room for focus outlines inside the scroll area. */
-  padding: 1rem 0.25rem 0.25rem;
+  padding: 0.75rem 0.25rem 0.25rem;
 }
 
-/* ---------- Modules ---------- */
-.module {
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
-}
-
-/* In the drawer the tab names the module; the heading is for the side panel. */
-.module-head {
+.desktop-download {
   display: none;
-  font-family: sans-serif;
-  font-size: 14px;
-  font-weight: 500;
-  letter-spacing: normal;
-  color: var(--color-primary);
 }
 
-.faders {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.5rem;
-}
-
-.triple {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.5rem;
-}
-
-.formats {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 0.5rem;
-}
-
-.formats .rack-btn {
-  justify-content: center;
-}
-
-.rec {
-  justify-content: center;
-  gap: 0.6rem;
-}
-
-.rec-led {
-  width: 0.55rem;
-  height: 0.55rem;
-  background: var(--color-accent);
-  opacity: 0.55;
-}
-
-.rec.active {
-  color: var(--color-primary);
-  border-color: var(--color-accent);
-}
-
-.rec.active .rec-led {
-  opacity: 1;
-  animation: blink 1s steps(1) infinite;
-}
-
-.rec:disabled.active {
-  opacity: 1;
-}
-
-.hint {
-  margin-top: -0.4rem;
-  font-size: 0.7rem;
-  color: var(--color-muted);
-}
-
-@keyframes blink {
-  50% {
-    opacity: 0.25;
-  }
+/* Inside the scrolling panel (drawer, side panel, desktop) an absolute list
+   would be clipped: open it in place. */
+.drawer-content :deep(.dropdown-list--down) {
+  position: static;
+  width: auto;
+  border: none;
+  border-top: 1px solid var(--color-muted);
+  box-shadow: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .drawer-body {
     transition: none;
   }
-
-  .tab-led,
-  .rec.active .rec-led {
-    animation: none;
-  }
 }
 
-/* ---------- Side panel (landscape phone, desktop): every module stacked ---------- */
-@media (orientation: landscape) and (max-height: 599px),
-  (min-width: 900px) and (min-height: 600px) {
+/* ---------- Landscape phone: scrollable side panel ---------- */
+@media (orientation: landscape) and (max-height: 599px) {
   .toolbox {
     height: 100%;
     display: flex;
     flex-direction: column;
     border-top: none;
-  }
-
-  .rack-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-bottom: 1rem;
-  }
-
-  .head-label {
-    font-size: 0.8rem;
-    color: var(--color-muted);
-  }
-
-  .rack-head .icon {
-    width: 2rem;
-    min-height: 2rem;
-    padding: 0;
-    justify-content: center;
+    border-left: 1px solid var(--color-muted);
+    padding: env(safe-area-inset-top) calc(0.75rem + env(safe-area-inset-right))
+      env(safe-area-inset-bottom) 0.75rem;
   }
 
   .drawer-bar {
@@ -732,42 +418,55 @@ onBeforeUnmount(() => {
     overscroll-behavior: contain;
   }
 
-  .rack {
-    gap: 1.4rem;
-    padding: 1rem 0.25rem 0.25rem;
+  .drawer-content {
+    padding-block: 0.75rem;
   }
 
-  .module-head {
-    display: flex;
-  }
-}
-
-/* Landscape phone: a narrow strip along the right. */
-@media (orientation: landscape) and (max-height: 599px) {
-  .toolbox {
-    border-left: 1px solid var(--color-muted);
-    padding: calc(0.75rem + env(safe-area-inset-top)) calc(0.75rem + env(safe-area-inset-right))
-      env(safe-area-inset-bottom) 0.75rem;
+  .drawer-content .desktop-download {
+    display: block;
   }
 }
 
-/* ---------- Desktop: the rack beside the canvas, as tall as it ---------- */
+/* ---------- Desktop: today's side panel ---------- */
 @media (min-width: 900px) and (min-height: 600px) {
+  /* Exactly the height it is given (the canvas's); the controls spread over
+     it, and scroll inside it when they don't fit. */
   .toolbox {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
     padding: 2rem;
     border: 1px solid var(--color-muted);
   }
 
-  /* Three vertical faders side by side; shorter on short windows. */
-  .faders.vertical {
-    --fader-h: clamp(4.5rem, 100dvh - 40rem, 9.5rem);
-    flex-direction: row;
-    justify-content: space-around;
-    padding: 0.25rem 0;
+  .drawer-bar {
+    display: none;
   }
 
-  .formats {
-    grid-template-columns: 1fr 1fr;
+  .drawer-body {
+    display: block;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .drawer-inner,
+  .open .drawer-inner {
+    height: 100%;
+    max-height: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .drawer-content {
+    min-height: 100%;
+    /* Room for focus outlines inside the scroll area. */
+    padding: 0.25rem;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .drawer-content .desktop-download {
+    display: block;
   }
 }
 </style>

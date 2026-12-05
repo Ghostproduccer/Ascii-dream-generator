@@ -689,7 +689,7 @@ watch(() => [props.contrast, props.blackPoint, props.invert, props.glitch], requ
 @media (orientation: landscape) and (max-height: 599px),
   (min-width: 900px) and (min-height: 600px) {
   .canvas-container {
-    border: 1px solid var(--color-line);
+    border: 1px solid var(--color-muted);
     padding: 0.5rem;
   }
 }
