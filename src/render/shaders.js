@@ -20,7 +20,7 @@ export const MAX_OPS = 48;
 // Sub-samples per cell side in pass 1.
 export const SUB = 4;
 // Most glyphs a charset can have (size of the coverage table).
-export const MAX_GLYPHS = 64;
+export const MAX_GLYPHS = 96;
 
 export const FULLSCREEN_VS = /* glsl */ `#version 300 es
 void main() {

@@ -41,12 +41,24 @@ const progressPct = computed(() => Math.round((sketchRef.value?.progress ?? 0) *
 const togglePlay = () => sketchRef.value?.togglePlay();
 const stopRecording = () => sketchRef.value?.stopRecording();
 
-// Desktop: Space plays / pauses a video, unless a control has the focus.
+const toggleFullscreen = () => {
+  if (!document.fullscreenEnabled) return;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else document.documentElement.requestFullscreen().catch(() => {});
+};
+
+// Desktop: Space plays / pauses a video and F toggles fullscreen, unless a
+// control has the focus.
 const onKeydown = (event) => {
-  if (event.code !== "Space" || mediaKind.value !== "video") return;
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.target.closest?.("input, button, select, textarea, label, [role]")) return;
-  event.preventDefault();
-  togglePlay();
+  if (event.code === "Space" && mediaKind.value === "video") {
+    event.preventDefault();
+    togglePlay();
+  } else if (event.code === "KeyF") {
+    event.preventDefault();
+    toggleFullscreen();
+  }
 };
 onMounted(() => window.addEventListener("keydown", onKeydown));
 onBeforeUnmount(() => {
@@ -140,15 +152,31 @@ function onDrop(event) {
     </div>
 
     <div class="toolbox-slot">
-      <ToolBox :recording="sketchRef?.recording ?? false" @download="onDownload">
-        <template #actions>
+      <ToolBox
+        :recording-kind="recordingKind"
+        :progress="sketchRef?.progress ?? 0"
+        :media-kind="mediaKind"
+        @download="onDownload"
+        @stop-recording="stopRecording"
+        @fullscreen="toggleFullscreen"
+      >
+        <template #source>
           <div class="source-actions">
-            <label class="custom-file-upload">
-              New file
+            <label class="rack-btn file-btn">
+              <span class="src-icon" aria-hidden="true">▤</span> File
               <input type="file" accept="image/*,video/*" @change="onFileChange" />
             </label>
-            <button type="button" class="custom-file-upload" @click="onWebcam">Webcam</button>
+            <button
+              type="button"
+              class="rack-btn"
+              :class="{ live: mediaKind === 'webcam' }"
+              :aria-pressed="mediaKind === 'webcam'"
+              @click="onWebcam"
+            >
+              <span class="src-icon" aria-hidden="true">◉</span> Webcam
+            </button>
           </div>
+          <p class="source-hint">or drop an image / video anywhere</p>
           <p v-if="sourceError" class="source-error" role="alert">{{ sourceError }}</p>
         </template>
       </ToolBox>
@@ -267,51 +295,49 @@ span.overlay-btn {
   gap: 0.5rem;
 }
 
-button.custom-file-upload {
-  font: inherit;
-  letter-spacing: inherit;
-  color: inherit;
-  background: none;
-}
-
 .source-error {
   margin: 0;
   font-size: 0.8rem;
   color: #ff6b6b;
 }
 
-.custom-file-upload {
-  /* Contains the hidden input, which would otherwise poke out of the drawer
-     and make the page scrollable. */
+.source-hint {
+  margin-top: -0.35rem;
+  font-size: 0.7rem;
+  color: var(--color-muted);
+}
+
+/* Wraps the hidden file input (which would otherwise poke out of the drawer
+   and make the page scrollable). */
+.file-btn {
   position: relative;
-  border: 1px solid var(--color-primary);
-  padding: 0.4rem 1rem;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--tap);
 }
 
-@media (hover: hover) {
-  .custom-file-upload:hover {
-    color: var(--color-background);
-    font-weight: bold;
-    background: var(--color-muted);
-  }
-}
-
-.custom-file-upload:focus-within {
+.file-btn:focus-within {
   outline: 1px solid var(--color-primary);
   outline-offset: 2px;
 }
 
-.custom-file-upload input {
+.file-btn input {
   position: absolute;
   width: 1px;
   height: 1px;
   opacity: 0;
   overflow: hidden;
+}
+
+.source-actions .rack-btn {
+  justify-content: center;
+}
+
+.src-icon {
+  font-size: 0.95rem;
+  letter-spacing: 0;
+}
+
+/* The camera is the live source. */
+.rack-btn.live {
+  border-color: var(--color-primary);
 }
 
 /* ---------- Landscape phone: canvas left, controls panel right ---------- */
@@ -381,14 +407,6 @@ button.custom-file-upload {
 
   .canvas-overlay {
     --overlay-inset: calc(0.5rem + 1px + 0.5rem);
-  }
-
-  /* Matches the Download menu below it. */
-  .custom-file-upload {
-    justify-content: flex-start;
-    min-height: 0;
-    padding: 0.4em 0.6em;
-    border-color: var(--color-muted);
   }
 
   /* Size containment: the toolbox's content never sets the row's height, so

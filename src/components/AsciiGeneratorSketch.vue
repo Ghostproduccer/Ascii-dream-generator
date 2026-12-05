@@ -6,6 +6,7 @@ import {
   CANVAS_WIDTH,
   MOTION_LOOP_SECONDS,
   PIXEL_DENSITY,
+  TONES_ALL,
   VIDEO_FPS,
   VIDEO_TYPES,
 } from "@/constants";
@@ -25,7 +26,7 @@ const props = defineProps({
   blackPoint: { type: Number, default: 10 },
   // Glyphs of the charset used, spread over the ink range; fewer than the
   // charset has dither between them.
-  tones: { type: Number, default: 32 },
+  tones: { type: Number, default: TONES_ALL },
   invert: { type: Boolean, default: false },
   // true: stretched to fill the canvas; false: the whole image fits in it.
   stretch: { type: Boolean, default: true },
@@ -688,7 +689,7 @@ watch(() => [props.contrast, props.blackPoint, props.invert, props.glitch], requ
 @media (orientation: landscape) and (max-height: 599px),
   (min-width: 900px) and (min-height: 600px) {
   .canvas-container {
-    border: 1px solid var(--color-muted);
+    border: 1px solid var(--color-line);
     padding: 0.5rem;
   }
 }

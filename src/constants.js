@@ -18,25 +18,37 @@ export const PIXEL_DENSITY = 3;
 export const FONT_URL =
   "https://cdnjs.cloudflare.com/ajax/libs/topcoat/0.8.0/font/SourceCodePro-Bold.otf";
 
+// Glyphs are measured and ordered by ink at render time, so the order here
+// only matters for the charset preview (densest first reads best).
 export const CHARSETS = [
   { name: "Ascii Dreams", value: "@%#*+=-:. " },
-  { name: "Blocks", value: "█▓▒░▚▞▖ " },
-  { name: "Blocks Extended", value: "█▓▒░▚▞▖▗▘▙▛▜▝▟ " },
+  // A fine 70-step ramp: smooth, detailed tone (photos, portraits).
+  {
+    name: "Dense",
+    value: "$@B%8&WM#*oahkbdpqwmZO0QLCJUYXzcvunxrjft/\\|()1{}[]?-_+~<>i!lI;:,\"^`'. ",
+  },
+  // Few, bold glyphs: 0 fills, 1 / = draw the edges, dots fade out.
+  { name: "Binary", value: "01=/. " },
+  // Round and heavy capitals, like a type specimen.
+  { name: "Specimen", value: "M@NOo. " },
+  // Dots that grow with the tone, solid squares in the light.
+  { name: "Halftone", value: "█●•· " },
+  { name: "Blocks", value: "█▓▒░▙▛▜▟▚▞▖▗▘▝ " },
   { name: "1993", value: "!@#$%^&*()_+-=[]{}|;:'\",.<>/? " },
-  { name: "Symbol", value: "☀☁☂☃☄★☆☎✈✉✌ " },
-  { name: "Numbers", value: "9876543210 " },
-  { name: "Letters", value: "ABCDEFGHIJKLMNOPQRSTUVWXYZ " },
+  { name: "Circuit", value: "╬╋╪┼╂├┤┬┴═─│┄┈ " },
   // Chinese: from the most strokes (densest) to the fewest. 夢 = dream.
   { name: "Chinese", value: "龘鬱靈龍夢墨雲電風雨字木水人十一丶 " },
-  { name: "Circuit", value: "╬╋╪┼╂├┤┬┴═─│┄┈ " },
+  { name: "Symbol", value: "☀☁☂☃☄★☆☎✈✉✌ " },
 ];
 
 // Tone: contrast 50 = neutral; black point = how much of the quiet end stays
-// empty; tones = how many glyphs of the charset are used (max = all of them).
-// Fewer tones than the charset has switch Bayer dithering on between them.
+// empty; tones = how many glyphs of the charset are used, TONES_ALL = all of
+// them. Fewer tones than the charset has switch Bayer dithering on between them.
 export const CONTRAST_RANGE = { min: 0, max: 100 };
 export const BLACK_POINT_RANGE = { min: 0, max: 100 };
-export const TONES_RANGE = { min: 2, max: 32 };
+export const TONES_MIN = 2;
+// Above any charset's length (MAX_GLYPHS is 96), so "all" survives a charset change.
+export const TONES_ALL = 99;
 // Character size in px. min = finest detail (right end of the Definition slider).
 export const CHAR_SIZE_RANGE = { min: 6, max: 40 };
 // 0 = off; 100 = many oversized chars.
@@ -45,7 +57,7 @@ export const GLITCH_RANGE = { min: 0, max: 100 };
 export const DEFAULT_SETTINGS = {
   contrast: 50,
   blackPoint: 10,
-  tones: 32,
+  tones: TONES_ALL,
   invert: false,
   // true: stretched to fill the canvas; false: the whole image fits, undistorted.
   stretch: true,
