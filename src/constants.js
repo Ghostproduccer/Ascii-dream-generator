@@ -31,14 +31,20 @@ export const CHARSETS = [
   { name: "Circuit", value: "╬╋╪┼╂├┤┬┴═─│┄┈ " },
 ];
 
-export const THRESHOLD_RANGE = { min: 10, max: 255 };
+// Tone: contrast 50 = neutral; black point = how much of the quiet end stays
+// empty; dither = Bayer strength between neighbouring glyphs (0 = off).
+export const CONTRAST_RANGE = { min: 0, max: 100 };
+export const BLACK_POINT_RANGE = { min: 0, max: 100 };
+export const DITHER_RANGE = { min: 0, max: 100 };
 // Character size in px. min = finest detail (right end of the Definition slider).
 export const CHAR_SIZE_RANGE = { min: 6, max: 40 };
 // 0 = off; 100 = many oversized chars.
 export const GLITCH_RANGE = { min: 0, max: 100 };
 
 export const DEFAULT_SETTINGS = {
-  brightnessThreshold: 200,
+  contrast: 50,
+  blackPoint: 10,
+  dither: 0,
   invert: false,
   // true: stretched to fill the canvas; false: the whole image fits, undistorted.
   stretch: true,

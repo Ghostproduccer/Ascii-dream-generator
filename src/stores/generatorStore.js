@@ -10,7 +10,9 @@ import { DEFAULT_SETTINGS } from "@/constants";
 export const useGeneratorStore = defineStore("generator", () => {
   // Shallow: a MediaStream must not be wrapped in a reactive proxy.
   const source = shallowRef(null);
-  const brightnessThreshold = ref(DEFAULT_SETTINGS.brightnessThreshold);
+  const contrast = ref(DEFAULT_SETTINGS.contrast);
+  const blackPoint = ref(DEFAULT_SETTINGS.blackPoint);
+  const dither = ref(DEFAULT_SETTINGS.dither);
   const invert = ref(DEFAULT_SETTINGS.invert);
   const stretch = ref(DEFAULT_SETTINGS.stretch);
   const charSize = ref(DEFAULT_SETTINGS.charSize);
@@ -56,7 +58,9 @@ export const useGeneratorStore = defineStore("generator", () => {
 
   return {
     source,
-    brightnessThreshold,
+    contrast,
+    blackPoint,
+    dither,
     invert,
     stretch,
     charSize,
