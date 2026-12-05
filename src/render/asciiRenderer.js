@@ -76,8 +76,6 @@ export function createAsciiRenderer(canvas) {
   const imageTexture = createTexture(gl, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   const atlasTexture = createTexture(gl, gl.LINEAR);
-  // Glyph shapes for Shape mode: 4 RGBA texels (16 region inks) per glyph.
-  const shapeTexture = createTexture(gl, gl.NEAREST);
   const subTexture = createTexture(gl, gl.NEAREST);
   const subFramebuffer = gl.createFramebuffer();
   const cellTexture = createTexture(gl, gl.NEAREST);
@@ -129,33 +127,14 @@ export function createAsciiRenderer(canvas) {
     },
 
     // Glyph atlas: `count` square tiles of `tilePx`, side by side, white on
-    // transparent, ordered from least ink; `coverage` is each one's ink, 0..1;
-    // `shapes` its SUB*SUB region inks (0..1), glyph after glyph.
-    setAtlas(source, count, tilePx, coverage, shapes) {
+    // transparent, ordered from least ink; `coverage` is each one's ink, 0..1.
+    setAtlas(source, count, tilePx, coverage) {
       gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source);
       const table = new Float32Array(MAX_GLYPHS).fill(1);
       table.set(coverage.slice(0, MAX_GLYPHS));
       atlas = { count: Math.min(count, MAX_GLYPHS), tilePx, coverage: table };
-
-      const n = SUB * SUB;
-      const bytes = new Uint8Array(atlas.count * n);
-      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.round((shapes[i] ?? 0) * 255);
-      gl.bindTexture(gl.TEXTURE_2D, shapeTexture);
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-      gl.texImage2D(
-        gl.TEXTURE_2D,
-        0,
-        gl.RGBA8,
-        (atlas.count * n) / 4,
-        1,
-        0,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        bytes,
-      );
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     },
 
     /**
@@ -166,7 +145,6 @@ export function createAsciiRenderer(canvas) {
      * @param {number} s.contrast    0..1, 0.5 = neutral
      * @param {number} s.blackPoint  0..1 of ink that stays empty
      * @param {number} s.dither      0..1 Bayer strength
-     * @param {boolean} s.shape      glyphs picked by shape (Shape mode)
      * @param {number} [s.accentFrom]  glyph index from which glyphs use accentColor
      * @param {number[]} [s.accentColor] rgb 0..1
      * @param {boolean} s.invert
@@ -213,11 +191,6 @@ export function createAsciiRenderer(canvas) {
       gl.uniform1f(cu.uBlackPoint, s.blackPoint);
       gl.uniform1f(cu.uDither, s.dither);
       gl.uniform1i(cu.uInvert, s.invert ? 1 : 0);
-      gl.uniform1i(cu.uShape, s.shape ? 1 : 0);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, shapeTexture);
-      gl.uniform1i(cu.uShapes, 1);
-      gl.activeTexture(gl.TEXTURE0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       // Pass 3: one textured quad per cell.

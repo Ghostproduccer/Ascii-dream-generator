@@ -31,7 +31,7 @@ defineProps({
 
 const emit = defineEmits(["download"]);
 
-const { contrast, blackPoint, invert, stretch, charSize, charSet, glitch, motion, shape } =
+const { contrast, blackPoint, invert, stretch, charSize, charSet, glitch, motion } =
   storeToRefs(useGeneratorStore());
 
 // Portrait phones: a bottom drawer. Desktop and landscape phones: an always-open panel.
@@ -230,9 +230,6 @@ onBeforeUnmount(() => {
           <LcdStepper v-model="charSet" :options="CHARSETS" label="Character set" />
 
           <MotionSelect v-model="motion" :placement="isPanel ? 'down' : 'up'" />
-
-          <!-- On: glyphs follow the contours in each cell; off: tone only. -->
-          <ToggleSwitch v-model="shape" label="Shape" />
 
           <ToggleSwitch v-model="invert" label="Invert" />
 

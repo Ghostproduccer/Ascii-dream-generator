@@ -61,22 +61,7 @@ export function sortByCoverage(chars, coverages) {
   const min = coverages[order[0]] ?? 0;
   const span = (coverages[order[order.length - 1]] ?? 0) - min;
   return {
-    order,
     chars: order.map((i) => chars[i]),
     coverage: order.map((i) => (span > 0 ? (coverages[i] - min) / span : 0)),
   };
-}
-
-/**
- * Glyph shapes (one array of region coverages each) packed into one array and
- * scaled so the inkiest region of the whole charset is 1: the same 0..1 range
- * as a cell's ink, so they compare directly.
- */
-export function packShapes(shapes) {
-  const size = shapes[0]?.length ?? 0;
-  const packed = new Float32Array(shapes.length * size);
-  shapes.forEach((shape, i) => packed.set(shape, i * size));
-  const max = packed.reduce((a, b) => Math.max(a, b), 0);
-  if (max > 0) for (let k = 0; k < packed.length; k++) packed[k] /= max;
-  return packed;
 }

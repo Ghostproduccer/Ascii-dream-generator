@@ -18,7 +18,6 @@ export const useGeneratorStore = defineStore("generator", () => {
   const charSet = ref(DEFAULT_SETTINGS.charSet);
   const glitch = ref(DEFAULT_SETTINGS.glitch);
   const motion = ref(DEFAULT_SETTINGS.motion);
-  const shape = ref(DEFAULT_SETTINGS.shape);
 
   // Releases the current source: revokes a file's URL, turns the camera off.
   function stopSource() {
@@ -66,7 +65,6 @@ export const useGeneratorStore = defineStore("generator", () => {
     charSet,
     glitch,
     motion,
-    shape,
     setFile,
     startWebcam,
     stopSource,

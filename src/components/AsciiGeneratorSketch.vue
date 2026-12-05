@@ -17,7 +17,7 @@ import { usePinchZoom } from "@/composables/usePinchZoom";
 import { EMPTY_CELL, MAX_GLYPHS, createAsciiRenderer } from "@/render/asciiRenderer";
 import { IDENTITY, reliefCamera } from "@/render/camera";
 import { buildGlyphAtlas, loadGlyphFont, measureGlyphs } from "@/render/glyphAtlas";
-import { computeLevels, packShapes, smoothLevels, sortByCoverage } from "@/render/tone";
+import { computeLevels, smoothLevels, sortByCoverage } from "@/render/tone";
 
 const props = defineProps({
   // { kind: "image" | "video", url } | { kind: "webcam", stream, mirrored }
@@ -31,8 +31,6 @@ const props = defineProps({
   charSize: { type: Number, default: 10 },
   charSet: { type: String, default: "@%#*+=-:. " },
   glitch: { type: Number, default: 0 },
-  // Glyphs picked by the shape inside each cell, not just its ink.
-  shape: { type: Boolean, default: false },
   // "off" | "glitch" (live glitch) | "relief" (3D)
   motion: { type: String, default: "off" },
 });
@@ -97,7 +95,7 @@ function ensureAtlas(cols) {
   // One tile per cell, at the canvas's real pixel size, so glyphs stay crisp.
   const tilePx = Math.ceil(canvas.width / cols);
   // Ordered by measured ink, so tones step evenly whatever the charset order.
-  const { chars, coverages, shapes } = measureGlyphs(props.charSet, fontFamily);
+  const { chars, coverages } = measureGlyphs(props.charSet, fontFamily);
   const sorted = sortByCoverage(chars.slice(0, MAX_GLYPHS), coverages.slice(0, MAX_GLYPHS));
   glyphChars = sorted.chars;
   const info = CHARSETS.find((c) => c.value === props.charSet) ?? {};
@@ -109,8 +107,7 @@ function ensureAtlas(cols) {
     props.charSize * PIXEL_DENSITY,
     fontFamily,
   );
-  const sortedShapes = packShapes(sorted.order.map((i) => shapes[i]));
-  renderer.setAtlas(atlas, count, tilePx, sorted.coverage, sortedShapes);
+  renderer.setAtlas(atlas, count, tilePx, sorted.coverage);
   atlasDirty = false;
 }
 
@@ -137,9 +134,7 @@ function drawNow() {
     levels,
     contrast: props.contrast / 100,
     blackPoint: (props.blackPoint / 100) * BLACK_POINT_MAX,
-    // Shape mode picks by shape alone: no dithering.
-    dither: dithered && !props.shape ? 1 : 0,
-    shape: props.shape,
+    dither: dithered ? 1 : 0,
     accentFrom,
     accentColor: ACCENT_RGB,
     invert: props.invert,
@@ -636,10 +631,7 @@ watch(
     requestDraw();
   },
 );
-watch(
-  () => [props.contrast, props.blackPoint, props.invert, props.glitch, props.shape],
-  requestDraw,
-);
+watch(() => [props.contrast, props.blackPoint, props.invert, props.glitch], requestDraw);
 </script>
 
 <template>
