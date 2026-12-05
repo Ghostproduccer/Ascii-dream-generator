@@ -48,7 +48,7 @@ const createTexture = (gl, filter) => {
   return texture;
 };
 
-// Glyph index readGlyphIndices() gives cells outside the image.
+// Glyph index readCells() gives cells outside the image.
 export const EMPTY_CELL = 255;
 
 /**
@@ -79,6 +79,7 @@ export function createAsciiRenderer(canvas) {
   const subTexture = createTexture(gl, gl.NEAREST);
   const subFramebuffer = gl.createFramebuffer();
   const cellTexture = createTexture(gl, gl.NEAREST);
+  const tintTexture = createTexture(gl, gl.NEAREST); // each cell's average colour
   const framebuffer = gl.createFramebuffer();
 
   let hasImage = false;
@@ -106,6 +107,10 @@ export function createAsciiRenderer(canvas) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, cellTexture, 0);
+    gl.bindTexture(gl.TEXTURE_2D, tintTexture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, tintTexture, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   };
 
@@ -145,6 +150,9 @@ export function createAsciiRenderer(canvas) {
      * @param {number} s.contrast    0..1, 0.5 = neutral
      * @param {number} s.blackPoint  0..1 of ink that stays empty
      * @param {number} s.dither      0..1 Bayer strength
+     * @param {boolean} s.decode     Decode motion (glyphs scramble and settle with phase)
+     * @param {boolean} s.scale      glyphs shrink with their ink
+     * @param {boolean} s.color      glyphs take their cell's colour
      * @param {number} [s.accentFrom]  glyph index from which glyphs use accentColor
      * @param {number[]} [s.accentColor] rgb 0..1
      * @param {boolean} s.invert
@@ -191,6 +199,9 @@ export function createAsciiRenderer(canvas) {
       gl.uniform1f(cu.uBlackPoint, s.blackPoint);
       gl.uniform1f(cu.uDither, s.dither);
       gl.uniform1i(cu.uInvert, s.invert ? 1 : 0);
+      gl.uniform1i(cu.uDecode, s.decode ? 1 : 0);
+      gl.uniform1f(cu.uPhase, s.phase);
+      gl.uniform1ui(cu.uSeed, s.seed >>> 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       // Pass 3: one textured quad per cell.
@@ -205,9 +216,14 @@ export function createAsciiRenderer(canvas) {
       gl.bindTexture(gl.TEXTURE_2D, cellTexture);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, tintTexture);
       const gu = glyphs.uniforms;
       gl.uniform1i(gu.uCells, 0);
       gl.uniform1i(gu.uAtlas, 1);
+      gl.uniform1i(gu.uTint, 2);
+      gl.uniform1i(gu.uScale, s.scale ? 1 : 0);
+      gl.uniform1i(gu.uColor, s.color ? 1 : 0);
       gl.uniform2i(gu.uGrid, s.cols, s.rows);
       gl.uniform1i(gu.uCount, atlas.count);
       gl.uniform1f(gu.uTilePx, atlas.tilePx);
@@ -219,19 +235,29 @@ export function createAsciiRenderer(canvas) {
       gl.activeTexture(gl.TEXTURE0);
     },
 
-    // Glyph index of every cell from the last draw, row by row from the top;
-    // EMPTY_CELL where the cell is outside the image.
-    readGlyphIndices() {
+    // Every cell from the last draw, row by row from the top: glyph index
+    // (EMPTY_CELL outside the image), ink (0..255) and colour (rgb, 3 bytes).
+    readCells() {
       const [cols, rows] = cellSize;
       const rgba = new Uint8Array(cols * rows * 4);
+      const tint = new Uint8Array(cols * rows * 4);
       gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.readBuffer(gl.COLOR_ATTACHMENT0);
       gl.readPixels(0, 0, cols, rows, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+      gl.readBuffer(gl.COLOR_ATTACHMENT1);
+      gl.readPixels(0, 0, cols, rows, gl.RGBA, gl.UNSIGNED_BYTE, tint);
+      gl.readBuffer(gl.COLOR_ATTACHMENT0);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      const indices = new Uint8Array(cols * rows);
-      for (let i = 0; i < indices.length; i++) {
+      const n = cols * rows;
+      const indices = new Uint8Array(n);
+      const inks = new Uint8Array(n);
+      const colors = new Uint8Array(n * 3);
+      for (let i = 0; i < n; i++) {
         indices[i] = rgba[i * 4 + 2] > 127 ? EMPTY_CELL : rgba[i * 4];
+        inks[i] = rgba[i * 4 + 3];
+        colors.set(tint.subarray(i * 4, i * 4 + 3), i * 3);
       }
-      return { cols, rows, indices };
+      return { cols, rows, indices, inks, colors };
     },
 
     destroy() {

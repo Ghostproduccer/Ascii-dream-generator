@@ -62,6 +62,10 @@ export const DEFAULT_SETTINGS = {
   charSet: CHARSETS[0].value,
   glitch: 0,
   motion: "off",
+  // Glyph size follows its ink (halftone-like).
+  scale: false,
+  // Glyphs take the image's colour instead of white.
+  color: false,
 };
 
 // Motion: every animation is a loop of this length; a video records one loop,
@@ -71,6 +75,8 @@ export const MOTIONS = [
   { name: "Off", value: "off" },
   { name: "Glitch", value: "glitch" },
   { name: "3D", value: "relief" },
+  // Glyphs scramble, settle into the image in a wave, then scramble again.
+  { name: "Decode", value: "decode" },
 ];
 export const VIDEO_FPS = 60;
 // First supported wins: MP4 shares best (iOS Photos); WebM elsewhere.

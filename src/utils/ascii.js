@@ -26,8 +26,11 @@ export const fitRect = (w, h, W, H, stretch) => {
   return { x: (W - width) / 2, y: (H - height) / 2, width, height };
 };
 
-// accent (optional): { chars: Set, color } drawn in that colour instead of white.
-export const buildSvg = ({ lines, width, height, charSize, tileW, tileH, accent }) => {
+// Optional:
+//   accent: { chars: Set, color }: those characters in that colour
+//   cellStyle(row, col): { fill, scale } for one cell: its colour (unless an
+//     accent character) and its size relative to the cell (Scale mode)
+export const buildSvg = ({ lines, width, height, charSize, tileW, tileH, accent, cellStyle }) => {
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">`,
     `<style>@font-face { font-family: 'SourceCodePro-ASCII'; src: url('${FONT_URL}'); font-weight: bold; }</style>`,
@@ -39,8 +42,14 @@ export const buildSvg = ({ lines, width, height, charSize, tileW, tileH, accent 
     Array.from(line).forEach((char, col) => {
       if (char === " ") return;
       const x = (col * tileW + tileW / 2).toFixed(1);
-      const fill = accent?.chars.has(char) ? ` fill="${accent.color}"` : "";
-      parts.push(`<text x="${x}" y="${y}"${fill}>${escapeXML(char)}</text>`);
+      const style = cellStyle?.(row, col) ?? {};
+      const color = accent?.chars.has(char) ? accent.color : style.fill;
+      const fill = color ? ` fill="${color}"` : "";
+      const size =
+        style.scale !== undefined && style.scale < 1
+          ? ` font-size="${(charSize * style.scale).toFixed(1)}px"`
+          : "";
+      parts.push(`<text x="${x}" y="${y}"${fill}${size}>${escapeXML(char)}</text>`);
     });
   });
 

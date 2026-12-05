@@ -15,6 +15,7 @@ import { buildSvg, computeGrid, fitRect } from "@/utils/ascii";
 import { dataUrlToBlob, saveFile } from "@/utils/download";
 import { usePinchZoom } from "@/composables/usePinchZoom";
 import { EMPTY_CELL, MAX_GLYPHS, createAsciiRenderer } from "@/render/asciiRenderer";
+import { SCALE_MIN } from "@/render/shaders";
 import { IDENTITY, reliefCamera } from "@/render/camera";
 import { buildGlyphAtlas, loadGlyphFont, measureGlyphs } from "@/render/glyphAtlas";
 import { computeLevels, smoothLevels, sortByCoverage } from "@/render/tone";
@@ -31,7 +32,10 @@ const props = defineProps({
   charSize: { type: Number, default: 10 },
   charSet: { type: String, default: "@%#*+=-:. " },
   glitch: { type: Number, default: 0 },
-  // "off" | "glitch" (live glitch) | "relief" (3D)
+  // Glyphs shrink with their ink (halftone-like), and/or take the image's colour.
+  scale: { type: Boolean, default: false },
+  color: { type: Boolean, default: false },
+  // "off" | "glitch" (live glitch) | "relief" (3D) | "decode" (glyphs scramble and settle)
   motion: { type: String, default: "off" },
 });
 
@@ -135,6 +139,9 @@ function drawNow() {
     contrast: props.contrast / 100,
     blackPoint: (props.blackPoint / 100) * BLACK_POINT_MAX,
     dither: dithered ? 1 : 0,
+    decode: motion === "decode",
+    scale: props.scale,
+    color: props.color,
     accentFrom,
     accentColor: ACCENT_RGB,
     invert: props.invert,
@@ -345,9 +352,22 @@ function togglePlay() {
 }
 
 // ---- Exports ----
+const hex = (v) => Math.round(v).toString(16).padStart(2, "0");
+
+// One cell's colour and size in the SVG, as the glyph shaders draw it.
+function cellStyle(i, inks, colors) {
+  const style = {};
+  if (props.scale) style.scale = SCALE_MIN + (1 - SCALE_MIN) * Math.sqrt(inks[i] / 255);
+  if (props.color) {
+    const rgb = colors.subarray(i * 3, i * 3 + 3);
+    const peak = Math.max(...rgb);
+    if (peak > 0) style.fill = `#${Array.from(rgb, (v) => hex((v / peak) * 255)).join("")}`;
+  }
+  return style;
+}
 // The flat character grid of the current frame, for SVG / TXT.
 function currentLines() {
-  const { cols, rows, indices } = renderer.readGlyphIndices();
+  const { cols, rows, indices, inks, colors } = renderer.readCells();
   const chars = glyphChars;
   const lines = [];
   for (let row = 0; row < rows; row++) {
@@ -365,6 +385,7 @@ function currentLines() {
     height: CANVAS_HEIGHT,
     charSize: props.charSize,
     accent: { chars: new Set(glyphChars.slice(accentFrom)), color: ACCENT_COLOR },
+    cellStyle: (row, col) => cellStyle(row * cols + col, inks, colors),
     tileW,
     tileH,
   };
@@ -631,7 +652,10 @@ watch(
     requestDraw();
   },
 );
-watch(() => [props.contrast, props.blackPoint, props.invert, props.glitch], requestDraw);
+watch(
+  () => [props.contrast, props.blackPoint, props.invert, props.glitch, props.scale, props.color],
+  requestDraw,
+);
 </script>
 
 <template>

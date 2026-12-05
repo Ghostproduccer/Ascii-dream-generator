@@ -2,18 +2,20 @@
 //
 // Pass 1 (sub-cells): SUB x SUB fragments per character cell. Each traces its
 // sample point back through the glitch passes, then reads the source's area
-// average there (a mipmap level matching the sample's footprint). Writes
-// perceptual luma (R) and coverage by the image (A).
+// average there (a mipmap level matching the sample's footprint). Writes the
+// colour (RGB) and coverage by the image (A).
 //
 // Pass 2 (cells): one fragment per cell. Averages its sub-cells, applies auto
 // levels, contrast, invert and black point, and picks the glyph whose measured
 // ink matches, with optional Bayer dithering between neighbouring glyphs.
-// Writes the glyph index (R), tone (G) and whether the cell is empty (B):
-// outside the image, where the source is transparent.
+// Writes the glyph index (R), tone (G), whether the cell is empty (B: outside
+// the image, where the source is transparent) and its ink (A); and, to a second
+// target, the cell's average colour. Decode motion scrambles glyphs here.
 //
 // Pass 3 (glyphs): one instanced quad per cell, textured from a glyph atlas.
 // Flat mode uses an identity camera; 3D lifts each quad by its tone and views
-// it through a moving perspective camera.
+// it through a moving perspective camera. Scale shrinks quads by their ink;
+// Colour tints them with their cell's colour.
 
 // Glitch passes at full strength.
 export const MAX_OPS = 48;
@@ -21,6 +23,9 @@ export const MAX_OPS = 48;
 export const SUB = 4;
 // Most glyphs a charset can have (size of the coverage table).
 export const MAX_GLYPHS = 96;
+// Scale mode: size of a glyph with almost no ink (full ink = 1). The quad's
+// side follows sqrt(ink), so its area follows the ink. The SVG export mirrors this.
+export const SCALE_MIN = 0.2;
 
 export const FULLSCREEN_VS = /* glsl */ `#version 300 es
 void main() {
@@ -134,9 +139,7 @@ void main() {
   // Un-premultiply, so the transparent bands around a fit don't darken edges.
   vec3 rgb = vec3(sr.r / max(sr.a, 1e-4), sg.g / max(sg.a, 1e-4), sb.b / max(sb.a, 1e-4));
 
-  // Perceptual luma: Rec.709 on linear light, back to gamma space (tone.js luma).
-  float y = dot(pow(clamp(rgb, 0.0, 1.0), vec3(2.2)), vec3(0.2126, 0.7152, 0.0722));
-  outColor = vec4(pow(y, 1.0 / 2.2), 0.0, 0.0, sr.a);
+  outColor = vec4(clamp(rgb, 0.0, 1.0), sr.a);
 }`;
 
 export const CELLS_FS = /* glsl */ `#version 300 es
@@ -151,8 +154,12 @@ uniform float uContrast;                // 0..1, 0.5 = neutral
 uniform float uBlackPoint;              // 0..1 of ink that becomes empty
 uniform float uDither;                  // 0..1 Bayer strength
 uniform bool uInvert;
+uniform bool uDecode;                   // Decode motion: glyphs scramble and settle
+uniform float uPhase;                   // 0..1 position in the motion loop
+uniform uint uSeed;
 
-out vec4 outColor;
+layout(location = 0) out vec4 outColor;
+layout(location = 1) out vec4 outTint;  // the cell's average colour
 
 const int SUB = ${SUB};
 const int MAX_GLYPHS = ${MAX_GLYPHS};
@@ -172,22 +179,43 @@ float contrastCurve(float x, float k) {
   return x < 0.5 ? 0.5 * pow(2.0 * x, k) : 1.0 - 0.5 * pow(2.0 - 2.0 * x, k);
 }
 
+// Perceptual luma: Rec.709 on linear light, back to gamma space (tone.js luma).
+float lumaOf(vec3 rgb) {
+  return pow(dot(pow(rgb, vec3(2.2)), vec3(0.2126, 0.7152, 0.0722)), 1.0 / 2.2);
+}
+
+uint hash(uint x) {
+  x ^= x >> 16; x *= 0x7feb352du;
+  x ^= x >> 15; x *= 0x846ca68bu;
+  x ^= x >> 16;
+  return x;
+}
+
+// 0..1, fixed per cell, seed and key.
+float cellRandom(ivec2 cell, uint key) {
+  uint h = hash(uSeed ^ hash(uint(cell.x) * 73856093u ^ uint(cell.y) * 19349663u ^ key * 83492791u));
+  return float(h) / 4294967296.0;
+}
+
 void main() {
   ivec2 cell = ivec2(gl_FragCoord.xy);
 
   // Area average of the cell, weighted by how much of it the image covers.
   float sum = 0.0;
+  vec3 rgbSum = vec3(0.0);
   float cover = 0.0;
   for (int y = 0; y < SUB; y++) {
     for (int x = 0; x < SUB; x++) {
       vec4 s = texelFetch(uSub, cell * SUB + ivec2(x, y), 0);
-      sum += s.r * s.a;
+      sum += lumaOf(s.rgb) * s.a;
+      rgbSum += s.rgb * s.a;
       cover += s.a;
     }
   }
   // Mostly outside the fitted image (the empty bands around it): no glyph.
   if (cover < float(SUB * SUB) * 0.5) {
-    outColor = vec4(0.0, 0.0, 1.0, 1.0);
+    outColor = vec4(0.0, 0.0, 1.0, 0.0);
+    outTint = vec4(0.0);
     return;
   }
   float luma = sum / cover;
@@ -216,7 +244,22 @@ void main() {
     if (f > mix(0.5, bayer, uDither)) index = i + 1;
   }
 
-  outColor = vec4(float(index) / 255.0, tone, 0.0, 1.0);
+  // Decode: every inked cell shows random glyphs, settles into its own glyph
+  // (a wave down the image, each cell at its own moment), holds, then
+  // scrambles again before the loop ends, so the loop is seamless.
+  if (uDecode && ink > 0.02 && uCount > 1) {
+    float rows = float(textureSize(uSub, 0).y / SUB);
+    float wave = 0.65 * cellRandom(cell, 0u) + 0.35 * float(cell.y) / rows;
+    float settle = 0.08 + 0.35 * wave;
+    float leave = 0.6 + 0.32 * wave;
+    if (uPhase < settle || uPhase >= leave) {
+      uint tick = uint(floor(uPhase * 40.0));
+      index = min(uCount - 1, 1 + int(cellRandom(cell, tick + 1u) * float(uCount - 1)));
+    }
+  }
+
+  outColor = vec4(float(index) / 255.0, tone, 0.0, ink);
+  outTint = vec4(rgbSum / cover, 1.0);
 }`;
 
 export const GLYPHS_VS = /* glsl */ `#version 300 es
@@ -224,12 +267,18 @@ precision highp float;
 precision highp int;
 
 uniform highp sampler2D uCells;
+uniform highp sampler2D uTint;
 uniform ivec2 uGrid;
 uniform mat4 uViewProj;
 uniform float uDepth;
+uniform bool uScale;  // quads shrink with their ink
+uniform bool uColor;  // glyphs take their cell's colour
 
 out vec2 vUv;
 flat out float vGlyph;
+flat out vec3 vTint;
+
+const float SCALE_MIN = ${SCALE_MIN};
 
 void main() {
   int col = gl_InstanceID % uGrid.x;
@@ -240,13 +289,22 @@ void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vUv = vec2(0.0);
     vGlyph = 0.0;
+    vTint = vec3(0.0);
     return;
   }
 
   // Triangle strip corners: (0,0) (1,0) (0,1) (1,1), y down.
   vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+  // Scale: the quad shrinks around the cell's centre, its area following the ink.
+  float size = uScale ? mix(SCALE_MIN, 1.0, sqrt(cell.a)) : 1.0;
+  vec2 at = 0.5 + (corner - 0.5) * size;
   vec2 cellSize = 2.0 / vec2(uGrid);
-  vec2 xy = vec2(-1.0 + (float(col) + corner.x) * cellSize.x, 1.0 - (float(row) + corner.y) * cellSize.y);
+  vec2 xy = vec2(-1.0 + (float(col) + at.x) * cellSize.x, 1.0 - (float(row) + at.y) * cellSize.y);
+
+  // Colour: the cell's hue at full brightness (the glyph's ink carries the tone).
+  vec3 tint = texelFetch(uTint, ivec2(col, row), 0).rgb;
+  float peak = max(tint.r, max(tint.g, tint.b));
+  vTint = uColor && peak > 0.0 ? tint / peak : vec3(1.0);
 
   gl_Position = uViewProj * vec4(xy, cell.g * uDepth, 1.0);
   vUv = corner;
@@ -264,6 +322,7 @@ uniform vec3 uAccent;
 
 in vec2 vUv;
 flat in float vGlyph;
+flat in vec3 vTint;
 out vec4 outColor;
 
 void main() {
@@ -273,6 +332,6 @@ void main() {
   float a = texture(uAtlas, vec2((vGlyph + local.x) / float(uCount), local.y)).a;
   if (a <= 0.0) discard;
   // Additive blend: order-independent, and overlapping glyphs glow in 3D.
-  vec3 color = vGlyph >= float(uAccentFrom) ? uAccent : vec3(1.0);
+  vec3 color = vGlyph >= float(uAccentFrom) ? uAccent : vTint;
   outColor = vec4(color * a, a);
 }`;
