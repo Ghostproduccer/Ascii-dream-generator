@@ -36,6 +36,9 @@ export const CHARSETS = [
   { name: "Halftone", value: "█●•· ", dither: true },
   // Hatching: diagonals for the mid-tones, cross-hatch in the dense parts.
   { name: "Hatch", value: "▓#X/· " },
+  // Lines and curves of every slant: made for Shape mode, where / \ | _ ( )
+  // trace the contours.
+  { name: "Contour", value: "@#WM0QOCJVYTnucxzv7L1rftjIli!{}[]<>()|/\\^\";:~_-,'`. " },
   // Round, heavy capitals like a type specimen; the densest in orange.
   { name: "Specimen", value: "MN@O0o· ", accent: 2 },
   { name: "Blocks", value: "█▓▒░▙▛▜▟▚▞▖▗▘▝ " },
@@ -62,6 +65,8 @@ export const DEFAULT_SETTINGS = {
   charSet: CHARSETS[0].value,
   glitch: 0,
   motion: "off",
+  // Glyphs matched to the shape inside each cell (contours), not just its ink.
+  shape: false,
 };
 
 // Motion: every animation is a loop of this length; a video records one loop,

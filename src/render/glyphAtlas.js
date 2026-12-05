@@ -20,11 +20,15 @@ export const loadGlyphFont = () =>
 
 // Tile size glyphs are measured at: big enough for stable numbers, cheap.
 const MEASURE_PX = 32;
+// Shape grid per glyph (matches SUB in shaders.js): GRID x GRID regions.
+export const SHAPE_GRID = 4;
 const measured = new Map();
 
 /**
  * Ink coverage (0..1, share of the tile covered) of every char of `charSet`,
- * drawn the way the atlas draws them. Cached per charset and font.
+ * drawn the way the atlas draws them, plus its shape: the coverage of each of
+ * SHAPE_GRID x SHAPE_GRID regions, row by row from the top. Cached per charset
+ * and font.
  */
 export function measureGlyphs(charSet, fontFamily) {
   const key = `${fontFamily}|${charSet}`;
@@ -33,16 +37,22 @@ export function measureGlyphs(charSet, fontFamily) {
   const { canvas } = buildGlyphAtlas(charSet, MEASURE_PX, MEASURE_PX, fontFamily);
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const coverages = chars.map((_, i) => {
-    let ink = 0;
+  const region = MEASURE_PX / SHAPE_GRID;
+  const coverages = [];
+  const shapes = chars.map((_, i) => {
+    const shape = new Float32Array(SHAPE_GRID * SHAPE_GRID);
     for (let y = 0; y < MEASURE_PX; y++) {
-      for (let x = i * MEASURE_PX; x < (i + 1) * MEASURE_PX; x++) {
-        ink += data[(y * canvas.width + x) * 4 + 3];
+      for (let x = 0; x < MEASURE_PX; x++) {
+        const alpha = data[(y * canvas.width + i * MEASURE_PX + x) * 4 + 3];
+        shape[Math.floor(y / region) * SHAPE_GRID + Math.floor(x / region)] += alpha;
       }
     }
-    return ink / (255 * MEASURE_PX * MEASURE_PX);
+    const perRegion = 255 * region * region;
+    for (let k = 0; k < shape.length; k++) shape[k] /= perRegion;
+    coverages.push(shape.reduce((a, b) => a + b, 0) / shape.length);
+    return shape;
   });
-  const result = { chars, coverages };
+  const result = { chars, coverages, shapes };
   measured.set(key, result);
   return result;
 }

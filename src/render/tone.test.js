@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeLevels, luma, smoothLevels, sortByCoverage } from "./tone";
+import { computeLevels, luma, packShapes, smoothLevels, sortByCoverage } from "./tone";
 
 const pixels = (...values) => {
   const rgba = new Uint8ClampedArray(values.length * 4);
@@ -66,6 +66,7 @@ describe("sortByCoverage", () => {
   it("sorts from least ink and normalises to 0..1", () => {
     const { chars, coverage } = sortByCoverage(["@", ".", " ", "+"], [0.4, 0.05, 0, 0.2]);
     expect(chars).toEqual([" ", ".", "+", "@"]);
+    expect(sortByCoverage(["@", ".", " ", "+"], [0.4, 0.05, 0, 0.2]).order).toEqual([2, 1, 3, 0]);
     expect(coverage[0]).toBe(0);
     expect(coverage[3]).toBe(1);
     expect(coverage[2]).toBeCloseTo(0.5);
@@ -77,5 +78,16 @@ describe("sortByCoverage", () => {
 
   it("handles a charset with no contrast", () => {
     expect(sortByCoverage(["a", "b"], [0.2, 0.2]).coverage).toEqual([0, 0]);
+  });
+});
+
+describe("packShapes", () => {
+  it("packs shapes in order and scales the inkiest region to 1", () => {
+    const packed = packShapes([new Float32Array([0, 0.2]), new Float32Array([0.4, 0.1])]);
+    expect(Array.from(packed)).toEqual([0, 0.5, 1, 0.25]);
+  });
+
+  it("leaves an inkless charset at zero", () => {
+    expect(Array.from(packShapes([new Float32Array([0, 0])]))).toEqual([0, 0]);
   });
 });

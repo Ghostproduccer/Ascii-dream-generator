@@ -151,8 +151,14 @@ uniform float uContrast;                // 0..1, 0.5 = neutral
 uniform float uBlackPoint;              // 0..1 of ink that becomes empty
 uniform float uDither;                  // 0..1 Bayer strength
 uniform bool uInvert;
+uniform bool uShape;                    // pick glyphs by shape, not just ink
+uniform highp sampler2D uShapes;        // SUB*SUB region inks per glyph, 4 texels each
 
 out vec4 outColor;
+
+// Shape mode: how hard each cell's ink pattern is pushed toward its own
+// extremes before matching, so edges snap to line glyphs.
+const float SHAPE_CONTRAST = 2.0;
 
 const int SUB = ${SUB};
 const int MAX_GLYPHS = ${MAX_GLYPHS};
@@ -170,6 +176,53 @@ const int BAYER[64] = int[64](
 // S-curve around mid-grey: k > 1 adds contrast, k < 1 flattens.
 float contrastCurve(float x, float k) {
   return x < 0.5 ? 0.5 * pow(2.0 * x, k) : 1.0 - 0.5 * pow(2.0 - 2.0 * x, k);
+}
+
+// Tone: auto-levels, then contrast.
+float toTone(float luma) {
+  float tone = clamp((luma - uLevels.x) / max(uLevels.y - uLevels.x, 1e-3), 0.0, 1.0);
+  return contrastCurve(tone, exp2((uContrast - 0.5) * 3.0));
+}
+
+// Ink: how much glyph a tone gets. Dark gets the dense glyphs unless inverted.
+// Below the black point it stays empty.
+float toInk(float tone) {
+  float ink = uInvert ? tone : 1.0 - tone;
+  return max(0.0, (ink - uBlackPoint) / max(1.0 - uBlackPoint, 1e-3));
+}
+
+// The glyph whose region-by-region ink is closest to the cell's.
+int matchShape(ivec2 cell) {
+  float v[16];
+  float vmax = 0.0;
+  for (int y = 0; y < SUB; y++) {
+    for (int x = 0; x < SUB; x++) {
+      vec4 s = texelFetch(uSub, cell * SUB + ivec2(x, y), 0);
+      float ink = s.a < 0.5 ? 0.0 : toInk(toTone(s.r));
+      v[y * SUB + x] = ink;
+      vmax = max(vmax, ink);
+    }
+  }
+  if (vmax <= 0.0) return 0;
+  // Local contrast: keep the cell's peak, push the rest down toward empty.
+  for (int k = 0; k < 16; k++) v[k] = pow(v[k] / vmax, SHAPE_CONTRAST) * vmax;
+
+  int best = 0;
+  float bestD = 1e9;
+  for (int g = 0; g < MAX_GLYPHS; g++) {
+    if (g >= uCount) break;
+    float d = 0.0;
+    for (int t = 0; t < 4; t++) {
+      vec4 shape = texelFetch(uShapes, ivec2(g * 4 + t, 0), 0);
+      vec4 diff = shape - vec4(v[t * 4], v[t * 4 + 1], v[t * 4 + 2], v[t * 4 + 3]);
+      d += dot(diff, diff);
+    }
+    if (d < bestD) {
+      bestD = d;
+      best = g;
+    }
+  }
+  return best;
 }
 
 void main() {
@@ -192,14 +245,14 @@ void main() {
   }
   float luma = sum / cover;
 
-  // Tone: auto-levels, then contrast.
-  float tone = clamp((luma - uLevels.x) / max(uLevels.y - uLevels.x, 1e-3), 0.0, 1.0);
-  tone = contrastCurve(tone, exp2((uContrast - 0.5) * 3.0));
+  float tone = toTone(luma);
 
-  // Ink: how much glyph the cell gets. Dark cells get the dense glyphs unless
-  // inverted. Below the black point the cell stays empty.
-  float ink = uInvert ? tone : 1.0 - tone;
-  ink = max(0.0, (ink - uBlackPoint) / max(1.0 - uBlackPoint, 1e-3));
+  if (uShape) {
+    outColor = vec4(float(matchShape(cell)) / 255.0, tone, 0.0, 1.0);
+    return;
+  }
+
+  float ink = toInk(tone);
 
   // The glyph at or below this ink, then maybe the next one up (dithering).
   int i = 0;
