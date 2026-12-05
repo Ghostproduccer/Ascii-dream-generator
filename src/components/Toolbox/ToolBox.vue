@@ -9,6 +9,7 @@ import {
   DEPTH_RANGE,
   DESKTOP_MEDIA_QUERY,
   DOWNLOAD_FORMATS,
+  FORMATS,
   GLITCH_RANGE,
   LANDSCAPE_PHONE_MEDIA_QUERY,
 } from "@/constants";
@@ -17,6 +18,7 @@ import LcdStepper from "./LcdStepper.vue";
 import DropdownMenu from "./DropdownMenu.vue";
 import ToggleSwitch from "./ToggleSwitch.vue";
 import SliderComponent from "./SliderComponent.vue";
+import SegmentedControl from "./SegmentedControl.vue";
 
 // Movement (px) before a press on the drawer bar becomes a drag instead of a tap.
 const DRAG_SLOP = 6;
@@ -39,6 +41,7 @@ const {
   charSize,
   charSet,
   glitch,
+  format,
   relief,
   depth,
   motion,
@@ -175,10 +178,21 @@ const onToggleClick = () => {
   open.value = !open.value;
 };
 
+// The scrollbar only shows while the panel is being scrolled.
+const SCROLLBAR_LINGER_MS = 900;
+const scrolling = ref(false);
+let scrollTimer = null;
+const onScroll = () => {
+  scrolling.value = true;
+  clearTimeout(scrollTimer);
+  scrollTimer = setTimeout(() => (scrolling.value = false), SCROLLBAR_LINGER_MS);
+};
+
 onBeforeUnmount(() => {
   panelQuery?.removeEventListener("change", syncPanel);
   removeWindowListeners();
   clearTimeout(settleTimer);
+  clearTimeout(scrollTimer);
 });
 </script>
 
@@ -208,75 +222,81 @@ onBeforeUnmount(() => {
     </div>
 
     <div id="toolbox-body" ref="body" class="drawer-body" :inert="bodyHidden">
-      <div class="drawer-inner">
+      <div class="drawer-inner" :class="{ scrolling }" @scroll.passive="onScroll">
         <div class="drawer-content">
-          <SliderComponent
-            v-model="contrast"
-            label="Contrast"
-            :min="CONTRAST_RANGE.min"
-            :max="CONTRAST_RANGE.max"
-          />
-
-          <SliderComponent
-            v-model="blackPoint"
-            label="Clean"
-            :min="BLACK_POINT_RANGE.min"
-            :max="BLACK_POINT_RANGE.max"
-          />
-
-          <SliderComponent
-            v-model="charSize"
-            label="Definition"
-            :min="CHAR_SIZE_RANGE.min"
-            :max="CHAR_SIZE_RANGE.max"
-            inverted
-          />
-
-          <SliderComponent
-            v-model="glitch"
-            label="Glitch"
-            :min="GLITCH_RANGE.min"
-            :max="GLITCH_RANGE.max"
-          />
-
-          <!-- Only while 3D is on: how far the bright parts lift. -->
-          <SliderComponent
-            v-if="relief"
-            v-model="depth"
-            label="Depth"
-            :min="DEPTH_RANGE.min"
-            :max="DEPTH_RANGE.max"
-          />
-
           <LcdStepper v-model="charSet" :options="CHARSETS" label="Character set" />
 
-          <!-- Animates whatever is on: the glitch re-rolls, the 3D relief breathes. -->
-          <ToggleSwitch v-model="motion" label="Motion" />
+          <div class="faders">
+            <SliderComponent
+              v-model="contrast"
+              label="Contrast"
+              :min="CONTRAST_RANGE.min"
+              :max="CONTRAST_RANGE.max"
+            />
 
-          <!-- Lifts the bright parts into a relief; drag the canvas to tilt it. -->
-          <ToggleSwitch v-model="relief" label="3D" />
+            <SliderComponent
+              v-model="blackPoint"
+              label="Black point"
+              :min="BLACK_POINT_RANGE.min"
+              :max="BLACK_POINT_RANGE.max"
+            />
 
-          <!-- Glyph size follows the tone, like a halftone. -->
-          <ToggleSwitch v-model="scale" label="Scale" />
+            <SliderComponent
+              v-model="charSize"
+              label="Definition"
+              :min="CHAR_SIZE_RANGE.min"
+              :max="CHAR_SIZE_RANGE.max"
+              inverted
+            />
 
-          <!-- Glyphs tinted with the image's colours. -->
-          <ToggleSwitch v-model="color" label="Color" />
+            <SliderComponent
+              v-model="glitch"
+              label="Glitch"
+              :min="GLITCH_RANGE.min"
+              :max="GLITCH_RANGE.max"
+            />
 
-          <ToggleSwitch v-model="invert" label="Invert" />
+            <!-- Only while 3D is on: how far the bright parts lift. -->
+            <SliderComponent
+              v-if="relief"
+              v-model="depth"
+              label="3D Depth"
+              :min="DEPTH_RANGE.min"
+              :max="DEPTH_RANGE.max"
+            />
+          </div>
 
-          <!-- On (default): stretched to fill the canvas; off: the whole image fits. -->
-          <ToggleSwitch v-model="stretch" label="Stretch" />
+          <!-- Canvas shape: also what PNG / video exports come out as. -->
+          <SegmentedControl v-model="format" :options="FORMATS" label="Format" />
 
-          <slot name="actions" />
+          <!-- One box, two columns, paired by kind: animation, look, framing. -->
+          <div class="toggles" role="group" aria-label="Effects">
+            <!-- Off: ink where the image is bright; on: where it is dark. -->
+            <ToggleSwitch v-model="invert" label="Invert" />
+            <!-- On (default): stretched to fill the canvas; off: the whole image fits. -->
+            <ToggleSwitch v-model="stretch" label="Stretch" />
+            <!-- Glyph size follows the tone, like a halftone. -->
+            <ToggleSwitch v-model="scale" label="Scale" />
+            <!-- Glyphs tinted with the image's colours. -->
+            <ToggleSwitch v-model="color" label="Color" />
+            <!-- Lifts the bright parts into a relief; drag the canvas to tilt it. -->
+            <ToggleSwitch v-model="relief" label="3D" />
+            <!-- Animates whatever is on: the glitch re-rolls, the 3D relief breathes. -->
+            <ToggleSwitch v-model="motion" label="FX Motion" />
+          </div>
 
-          <!-- Desktop only; mobile uses the Save menu in the drawer bar -->
-          <DropdownMenu
-            class="desktop-download"
-            :options="DOWNLOAD_FORMATS"
-            :placeholder="recording ? 'Recording…' : 'Download ⬇'"
-            label="Download"
-            @select="emit('download', $event)"
-          />
+          <div class="actions">
+            <slot name="actions" />
+
+            <!-- Desktop only; mobile uses the Save menu in the drawer bar -->
+            <DropdownMenu
+              class="desktop-download"
+              :options="DOWNLOAD_FORMATS"
+              :placeholder="recording ? 'Recording…' : 'Download ⬇'"
+              label="Download"
+              @select="emit('download', $event)"
+            />
+          </div>
         </div>
       </div>
     </div>
@@ -286,13 +306,18 @@ onBeforeUnmount(() => {
 <style scoped>
 /* ---------- Mobile (base): bottom drawer ---------- */
 .toolbox {
-  /* Open drawer height: everything left below the full-width 4:3 canvas
+  /* Open drawer height: everything left below the full-width canvas
      (screen - canvas - notch - this bar and its paddings/borders), so it
      opens right up to the canvas's bottom edge and the canvas never shrinks.
-     Short screens still get a usable 8rem. */
+     --ratio (the format, set on the page) gives the canvas's height. Tall
+     formats and short screens still get 40% of the screen; there the canvas
+     scales down to make room. */
   --drawer-max: max(
-    8rem,
-    calc(100dvh - 75vw - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 4.5rem - 3px)
+    40dvh,
+    calc(
+      100dvh - 100vw / var(--ratio, 4 / 3) - env(safe-area-inset-top) -
+        env(safe-area-inset-bottom) - 4.5rem - 3px
+    )
   );
   position: relative;
   color: var(--color-primary);
@@ -382,13 +407,62 @@ onBeforeUnmount(() => {
 .drawer-content {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 1.25rem;
   /* Room for focus outlines inside the scroll area. */
   padding: 0.75rem 0.25rem 0.25rem;
 }
 
+.faders {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+/* Fingers: the faders' hit areas are tall already. */
+@media (pointer: coarse) {
+  .faders {
+    gap: 0;
+  }
+}
+
+/* The toggles as one boxed module: 1px gaps over the box colour draw the
+   inner dividers. */
+.toggles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+  background: var(--color-secondary);
+  border: 1px solid var(--color-secondary);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
 .desktop-download {
   display: none;
+}
+
+/* Scrollbar hidden at rest; it shows only while the panel scrolls. Beats
+   the global hover colour in base.css. */
+.drawer-inner,
+.drawer-inner:hover {
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.3s;
+}
+
+.drawer-inner.scrolling {
+  scrollbar-color: var(--color-muted) transparent;
+}
+
+.drawer-inner::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+
+.drawer-inner.scrolling::-webkit-scrollbar-thumb {
+  background: var(--color-muted);
 }
 
 /* Inside the scrolling panel (drawer, side panel, desktop) an absolute list
@@ -451,10 +525,11 @@ onBeforeUnmount(() => {
   /* Exactly the height it is given (the canvas's); the controls spread over
      it, and scroll inside it when they don't fit. */
   .toolbox {
+    --pad: 1.5rem;
     height: 100%;
     display: flex;
     flex-direction: column;
-    padding: 2rem;
+    padding: var(--pad);
     border: 1px solid var(--color-muted);
   }
 
@@ -468,20 +543,31 @@ onBeforeUnmount(() => {
     min-height: 0;
   }
 
+  /* The scroll area reaches past the panel's right border, so its scrollbar
+     runs just outside the box; the padding brings the controls back to where
+     they sit. The gutter is reserved, so nothing shifts when it appears. */
   .drawer-inner,
   .open .drawer-inner {
+    --outside: calc(var(--pad) + 1px + 0.5rem);
     height: 100%;
     max-height: none;
     overflow-y: auto;
     overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    margin-right: calc(-1 * var(--outside) - 10px);
+    padding-right: var(--outside);
   }
 
   .drawer-content {
     min-height: 100%;
     /* Room for focus outlines inside the scroll area. */
     padding: 0.25rem;
-    justify-content: space-between;
-    gap: 1rem;
+    gap: 1.5rem;
+  }
+
+  /* Save and source actions sit at the bottom of the panel. */
+  .actions {
+    margin-top: auto;
   }
 
   .drawer-content .desktop-download {

@@ -15,6 +15,7 @@ const {
   charSize,
   charSet,
   glitch,
+  format,
   relief,
   depth,
   motion,
@@ -50,20 +51,79 @@ const onDownload = (format) => sketchRef.value?.download(format);
 const mediaKind = computed(() => sketchRef.value?.mediaKind ?? null);
 const recordingKind = computed(() => sketchRef.value?.recordingKind ?? null);
 const playing = computed(() => sketchRef.value?.playing ?? false);
+// The canvas's shape (the Format), for the layout's --ratio.
+const aspect = computed(() => sketchRef.value?.aspect ?? 4 / 3);
 const progressPct = computed(() => Math.round((sketchRef.value?.progress ?? 0) * 100));
 const togglePlay = () => sketchRef.value?.togglePlay();
 const stopRecording = () => sketchRef.value?.stopRecording();
 
-// Desktop: Space plays / pauses a video, unless a control has the focus.
-const onKeydown = (event) => {
-  if (event.code !== "Space" || mediaKind.value !== "video") return;
-  if (event.target.closest?.("input, button, select, textarea, label, [role]")) return;
-  event.preventDefault();
-  togglePlay();
+// ---- Full screen: the canvas alone, fitted to the screen at 4:3 on black ----
+// The real Fullscreen API where there is one; iPhone Safari has none for
+// elements, so there it's a fixed layer over the page (CSS only).
+const canvasEl = ref(null);
+const fullscreen = ref(false);
+const fsElement = () => document.fullscreenElement ?? document.webkitFullscreenElement ?? null;
+
+async function toggleFullscreen() {
+  const el = canvasEl.value;
+  if (fullscreen.value) {
+    if (fsElement())
+      await (document.exitFullscreen ?? document.webkitExitFullscreen).call(document);
+    fullscreen.value = false;
+    return;
+  }
+  // Set first, so the resize the browser fires already lays out full screen;
+  // if the request is refused the page layer stays.
+  fullscreen.value = true;
+  const request = el.requestFullscreen ?? el.webkitRequestFullscreen;
+  if (request) {
+    try {
+      await request.call(el);
+    } catch (e) {
+      console.warn("Fullscreen refused, using the page layer:", e);
+    }
+  }
+}
+
+// A double tap / double click on the canvas in full screen.
+const exitFullscreen = () => {
+  if (fullscreen.value) toggleFullscreen();
 };
-onMounted(() => window.addEventListener("keydown", onKeydown));
+
+// Native full screen starting, or Esc / the system gesture leaving it.
+const onFullscreenChange = () => {
+  if (!fsElement()) fullscreen.value = false;
+};
+
+// Is the event aimed at a control (which keeps its own keys)?
+const inControl = (event) =>
+  event.target.closest?.("input, button, select, textarea, label, [role]");
+
+// Desktop: Space plays / pauses a video, F toggles full screen, Esc leaves the
+// page-layer full screen (the native one handles Esc itself).
+const onKeydown = (event) => {
+  if (event.code === "Escape" && fullscreen.value && !fsElement()) {
+    fullscreen.value = false;
+    return;
+  }
+  if (inControl(event) || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.code === "KeyF") {
+    event.preventDefault();
+    toggleFullscreen();
+  } else if (event.code === "Space" && mediaKind.value === "video") {
+    event.preventDefault();
+    togglePlay();
+  }
+};
+onMounted(() => {
+  window.addEventListener("keydown", onKeydown);
+  document.addEventListener("fullscreenchange", onFullscreenChange);
+  document.addEventListener("webkitfullscreenchange", onFullscreenChange);
+});
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
+  document.removeEventListener("fullscreenchange", onFullscreenChange);
+  document.removeEventListener("webkitfullscreenchange", onFullscreenChange);
   // Leaving the generator turns the camera off.
   if (store.source?.kind === "webcam") store.stopSource();
 });
@@ -105,13 +165,15 @@ function onDrop(event) {
 <template>
   <main
     class="layout"
+    :class="{ 'is-fullscreen': fullscreen }"
+    :style="{ '--ratio': aspect }"
     @dragenter="onDragEnter"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
     @drop="onDrop"
   >
     <div class="stage">
-      <div class="canvas" :class="{ dragging }">
+      <div ref="canvasEl" class="canvas" :class="{ dragging, fullscreen }">
         <AsciiGeneratorSketch
           ref="sketchRef"
           :source="source"
@@ -123,12 +185,16 @@ function onDrop(event) {
           :relief="relief"
           :depth="depth"
           :motion="motion"
+          :format="format"
+          :fullscreen="fullscreen"
+          @exit-fullscreen="exitFullscreen"
           :scale="scale"
           :color="color"
           :char-size="charSize"
           :char-set="charSet"
         />
-        <!-- Bottom-left of the canvas: play/pause, or the recording state. -->
+        <!-- Bottom-left of the canvas: play/pause (not in full screen, where
+             Space still works), or the recording state. -->
         <div class="canvas-overlay">
           <button
             v-if="recordingKind === 'live'"
@@ -142,7 +208,7 @@ function onDrop(event) {
             <span class="rec-dot" aria-hidden="true">●</span> REC {{ progressPct }}%
           </span>
           <button
-            v-else-if="mediaKind === 'video'"
+            v-else-if="mediaKind === 'video' && !fullscreen"
             type="button"
             class="overlay-btn"
             :aria-label="playing ? 'Pause' : 'Play'"
@@ -151,6 +217,25 @@ function onDrop(event) {
             {{ playing ? "❚❚" : "▶" }}
           </button>
         </div>
+        <!-- Bottom-right of the canvas: enters full screen. Hidden there:
+             double tap / click, Esc or F leave it. -->
+        <button
+          v-if="!fullscreen"
+          type="button"
+          class="overlay-btn fullscreen-btn"
+          aria-label="Full screen"
+          title="Full screen (F)"
+          @click="toggleFullscreen"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path
+              d="M1 5V1h4M11 1h4v4M15 11v4h-4M5 15H1v-4"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+            />
+          </svg>
+        </button>
         <div v-if="dragging" class="drop-hint" aria-hidden="true">Drop your image or video</div>
       </div>
     </div>
@@ -204,6 +289,54 @@ function onDrop(event) {
 .canvas {
   position: relative;
   width: min(100cqw, 100cqh * var(--ratio));
+}
+
+/* Full screen: the canvas alone over everything, on black. The sketch gives
+   its canvas the screen's shape; until it has, contain keeps it undistorted.
+   Fixed positioning also covers browsers without the Fullscreen API. */
+.canvas.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  display: block;
+  background: #000;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+
+.canvas.fullscreen :deep(.canvas-container),
+.canvas.fullscreen :deep(.viewport) {
+  width: 100%;
+  height: 100%;
+  border: none;
+  padding: 0;
+}
+
+.canvas.fullscreen :deep(.viewport canvas) {
+  height: 100% !important;
+  object-fit: contain;
+}
+
+/* A container can trap a fixed child (the page-layer full screen on iPhone):
+   none while full screen. Highest specificity, so it beats the desktop rules. */
+.layout.is-fullscreen,
+.layout.is-fullscreen .stage {
+  container-type: normal;
+}
+
+/* Bottom-right corner, mirroring play/pause. */
+.fullscreen-btn {
+  position: absolute;
+  right: var(--overlay-inset, 0.5rem);
+  bottom: var(--overlay-inset, 0.5rem);
+  padding: 0;
+}
+
+.canvas.fullscreen .canvas-overlay {
+  --overlay-inset: calc(1rem + env(safe-area-inset-bottom));
 }
 
 /* Drag & drop target, over the canvas while a file is dragged on the page. */
@@ -348,7 +481,8 @@ button.custom-file-upload {
     width: min(20rem, 45%);
   }
 
-  .canvas-overlay {
+  .canvas-overlay,
+  .fullscreen-btn {
     --overlay-inset: calc(0.5rem + 1px + 0.5rem);
   }
 }
@@ -395,7 +529,8 @@ button.custom-file-upload {
     );
   }
 
-  .canvas-overlay {
+  .canvas-overlay,
+  .fullscreen-btn {
     --overlay-inset: calc(0.5rem + 1px + 0.5rem);
   }
 

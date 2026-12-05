@@ -1,17 +1,18 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
-  CANVAS_ASPECT,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   MOTION_LOOP_SECONDS,
   ACCENT_COLOR,
   CHARSETS,
+  FORMATS,
   PIXEL_DENSITY,
   VIDEO_FPS,
   VIDEO_TYPES,
 } from "@/constants";
 import { buildSvg, computeGrid, fitRect } from "@/utils/ascii";
+import { frameSize, growFrame } from "@/utils/frame";
 import { dataUrlToBlob, saveFile } from "@/utils/download";
 import { usePinchZoom } from "@/composables/usePinchZoom";
 import { EMPTY_CELL, MAX_GLYPHS, createAsciiRenderer } from "@/render/asciiRenderer";
@@ -40,6 +41,10 @@ const props = defineProps({
   depth: { type: Number, default: 25 },
   // Animates what is on: the glitch re-rolls, the relief breathes.
   motion: { type: Boolean, default: false },
+  // Canvas shape, a FORMATS value ("source": the image's own shape).
+  format: { type: String, default: "4:3" },
+  // Full screen: the frame takes the screen's shape (see targetFrame).
+  fullscreen: { type: Boolean, default: false },
 });
 
 const canvasContainer = ref(null);
@@ -50,8 +55,19 @@ const progress = ref(0); // 0..1 through a whole-video recording
 // The current source's kind, once loaded: "image" | "video" | "webcam".
 const mediaKind = ref(null);
 const playing = ref(false);
+// Width / height of the chosen format's frame (not the full-screen one): the
+// page lays the canvas box out with it.
+const aspect = ref(CANVAS_WIDTH / CANVAS_HEIGHT);
 const viewport = ref(null);
-const { scale: zoom, reset: resetZoom } = usePinchZoom(viewport);
+// In full screen a double tap leaves it (the page does it) instead of zooming.
+const emit = defineEmits(["exit-fullscreen"]);
+const { scale: zoom, reset: resetZoom } = usePinchZoom(viewport, {
+  onDoubleTap: () => {
+    if (!props.fullscreen) return false;
+    emit("exit-fullscreen");
+    return true;
+  },
+});
 
 // 3D relief: lift of the brightest cells at Depth 100 (the image is 2 tall,
 // the camera RELIEF_DISTANCE ≈ 6.3 away), and how much the depth eases off at
@@ -94,8 +110,70 @@ let loopStart = 0;
 let recordingMotion = null; // true: motion forced on while a video records
 const tilt = { yaw: 0, pitch: 0 };
 
+// The frame the image is laid out in, in layout px (glyph sizes are relative
+// to it), and the canvas pixels per layout px. Normally the format's frame at
+// PIXEL_DENSITY, so exports are the same everywhere; full screen grows it.
+let frame = { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, density: PIXEL_DENSITY };
+// Largest canvas side: within every WebGL2 device's and video encoder's limits.
+const MAX_CANVAS_SIDE = 4096;
+let containerSize = { width: 0, height: 0 }; // the canvas's box on screen, CSS px
+let resizeObserver = null;
+
 const activeMotion = () => recordingMotion ?? props.motion;
-const grid = () => computeGrid(CANVAS_WIDTH, CANVAS_HEIGHT, props.charSize);
+const grid = () => computeGrid(frame.width, frame.height, props.charSize);
+
+// Full screen: the screen's shape, grown around the 4:3 frame (wider on a
+// landscape screen, taller on a portrait one), so the grid gains columns or
+// rows while glyphs keep their size and shape; canvas pixels match the
+// screen's. A recording keeps the frame it started with.
+// The chosen format's frame; Source follows the loaded media (4:3 until then).
+function formatFrame() {
+  const format = FORMATS.find((f) => f.value === props.format) ?? FORMATS[0];
+  let ratio = format.ratio;
+  if (ratio === null && sourceMedia) {
+    const [w, h] = mediaSize(sourceMedia);
+    ratio = w && h ? w / h : null;
+  }
+  return frameSize(ratio, CANVAS_WIDTH, CANVAS_HEIGHT);
+}
+
+const capDensity = (density, { width, height }) =>
+  Math.round(Math.min(density, MAX_CANVAS_SIDE / width, MAX_CANVAS_SIDE / height) * 100) / 100;
+
+function targetFrame() {
+  if (recording.value) return frame;
+  const base = formatFrame();
+  aspect.value = base.width / base.height;
+  const { width: cw, height: ch } = containerSize;
+  if (!props.fullscreen || !cw || !ch) return { ...base, density: capDensity(PIXEL_DENSITY, base) };
+  const grown = growFrame(base, cw / ch);
+  const screenDensity = (cw * (window.devicePixelRatio || 1)) / grown.width;
+  return { ...grown, density: capDensity(screenDensity, grown) };
+}
+
+// Resizes the canvas and the source to the target frame, and redraws at once
+// (a resize clears the canvas).
+function syncFrame() {
+  if (!canvas) return;
+  const next = targetFrame();
+  if (
+    next.width === frame.width &&
+    next.height === frame.height &&
+    next.density === frame.density
+  ) {
+    return;
+  }
+  frame = next;
+  canvas.width = Math.round(frame.width * frame.density);
+  canvas.height = Math.round(frame.height * frame.density);
+  sourceCanvas.width = frame.width;
+  sourceCanvas.height = frame.height;
+  sourceCtx.imageSmoothingQuality = "high"; // a resize resets the context
+  resetZoom();
+  atlasDirty = true;
+  paintSource();
+  drawNow();
+}
 
 function ensureAtlas(cols) {
   if (!atlasDirty || !fontFamily) return;
@@ -111,7 +189,7 @@ function ensureAtlas(cols) {
   const { canvas: atlas, count } = buildGlyphAtlas(
     glyphChars,
     tilePx,
-    props.charSize * PIXEL_DENSITY,
+    props.charSize * frame.density,
     fontFamily,
   );
   renderer.setAtlas(atlas, count, tilePx, sorted.coverage);
@@ -152,7 +230,7 @@ function drawNow() {
     phase,
     live: moving,
     viewProj: props.relief
-      ? reliefCamera(tilt.pitch, tilt.yaw, CANVAS_ASPECT)
+      ? reliefCamera(tilt.pitch, tilt.yaw, frame.width / frame.height)
       : IDENTITY,
     depth: props.relief ? (props.depth / 100) * DEPTH_MAX * breath : 0,
   });
@@ -217,11 +295,11 @@ function paintSource() {
   if (!sourceMedia || !sourceCtx) return;
   const [w, h] = mediaSize(sourceMedia);
   if (!w || !h) return; // a video without its first frame yet
-  const rect = fitRect(w, h, CANVAS_WIDTH, CANVAS_HEIGHT, props.stretch);
-  sourceCtx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  const rect = fitRect(w, h, frame.width, frame.height, props.stretch);
+  sourceCtx.clearRect(0, 0, frame.width, frame.height);
   sourceCtx.save();
   if (mirrored) {
-    sourceCtx.translate(CANVAS_WIDTH, 0);
+    sourceCtx.translate(frame.width, 0);
     sourceCtx.scale(-1, 1);
   }
   sourceCtx.drawImage(sourceMedia, rect.x, rect.y, rect.width, rect.height);
@@ -260,11 +338,15 @@ const onPlayState = () => {
   if (!recording.value) syncLoop();
 };
 
+// The video's shape changed (a phone camera rotating): Source follows it.
+const onVideoResize = () => syncFrame();
+
 function releaseVideo() {
   if (!isVideo()) return;
   const video = sourceMedia;
   video.removeEventListener("play", onPlayState);
   video.removeEventListener("pause", onPlayState);
+  video.removeEventListener("resize", onVideoResize);
   video.pause();
   video.removeAttribute("src");
   video.srcObject = null;
@@ -325,9 +407,11 @@ async function loadSource(src) {
     mediaKind.value = src.kind;
     seed = Math.floor(Math.random() * 2 ** 32);
     resetZoom();
+    syncFrame(); // Source format: the new media's shape
     if (isVideo()) {
       media.addEventListener("play", onPlayState);
       media.addEventListener("pause", onPlayState);
+      media.addEventListener("resize", onVideoResize);
       watchFrames(media);
       frameDirty = true;
       await media.play().catch(() => {}); // autoplay refused: the play button starts it
@@ -379,8 +463,8 @@ function currentLines() {
   const { tileW, tileH } = grid();
   return {
     lines,
-    width: CANVAS_WIDTH,
-    height: CANVAS_HEIGHT,
+    width: frame.width,
+    height: frame.height,
     charSize: props.charSize,
     accent: { chars: new Set(glyphChars.slice(accentFrom)), color: ACCENT_COLOR },
     cellStyle: (row, col) => cellStyle(row * cols + col, inks, colors),
@@ -547,6 +631,7 @@ defineExpose({
   progress,
   mediaKind,
   playing,
+  aspect,
   togglePlay,
   stopRecording: stopLiveRecording,
 });
@@ -584,9 +669,9 @@ const onContextRestored = () => initRenderer();
 onMounted(async () => {
   canvas = document.createElement("canvas");
   // Fixed internal size (so exports are identical everywhere); CSS only scales
-  // how big it looks.
-  canvas.width = CANVAS_WIDTH * PIXEL_DENSITY;
-  canvas.height = CANVAS_HEIGHT * PIXEL_DENSITY;
+  // how big it looks. Full screen resizes it (syncFrame).
+  canvas.width = frame.width * frame.density;
+  canvas.height = frame.height * frame.density;
   canvas.addEventListener("webglcontextlost", onContextLost);
   canvas.addEventListener("webglcontextrestored", onContextRestored);
   viewport.value.appendChild(canvas);
@@ -598,14 +683,21 @@ onMounted(async () => {
   vp.addEventListener("pointercancel", onTiltUp);
 
   sourceCanvas = document.createElement("canvas");
-  sourceCanvas.width = CANVAS_WIDTH;
-  sourceCanvas.height = CANVAS_HEIGHT;
+  sourceCanvas.width = frame.width;
+  sourceCanvas.height = frame.height;
   sourceCtx = sourceCanvas.getContext("2d");
   sourceCtx.imageSmoothingQuality = "high";
   const statsCanvas = document.createElement("canvas");
   statsCanvas.width = STATS_W;
   statsCanvas.height = STATS_H;
   statsCtx = statsCanvas.getContext("2d", { willReadFrequently: true });
+
+  resizeObserver = new ResizeObserver(([entry]) => {
+    const { width, height } = entry.contentRect;
+    containerSize = { width, height };
+    syncFrame();
+  });
+  resizeObserver.observe(canvasContainer.value);
 
   initRenderer();
   loadSource(props.source);
@@ -617,6 +709,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  resizeObserver?.disconnect();
   cancelAnimationFrame(pendingFrame);
   cancelAnimationFrame(loopFrame);
   pendingFrame = loopFrame = null;
@@ -636,6 +729,10 @@ onBeforeUnmount(() => {
 
 watch(() => props.source, loadSource);
 watch(() => props.stretch, buildSource);
+// Entering / leaving full screen resizes the container, so the resize
+// observer syncs the frame; a recording ending releases a held one.
+watch(recording, syncFrame);
+watch(() => props.format, syncFrame);
 watch(
   () => props.motion,
   () => {

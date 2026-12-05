@@ -15,8 +15,11 @@ const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
  *
  * The offset is kept as a fraction of the viewport size, so the zoomed view
  * stays put when the viewport is resized (e.g. while the drawer moves).
+ *
+ * `onDoubleTap()`, if given, sees each double tap / double click first; when
+ * it returns true it has handled it and the zoom stays as it is.
  */
-export function usePinchZoom(viewport) {
+export function usePinchZoom(viewport, { onDoubleTap } = {}) {
   const scale = ref(1);
   // Translation in viewport widths/heights; range [1 - scale, 0].
   let tx = 0;
@@ -150,6 +153,7 @@ export function usePinchZoom(viewport) {
       Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < DOUBLE_TAP_SLOP
     ) {
       lastTap = null;
+      if (onDoubleTap?.()) return;
       if (scale.value > 1) reset(true);
       else zoomAt(DOUBLE_TAP_SCALE, ...fraction(event.clientX, event.clientY), true);
     } else {
