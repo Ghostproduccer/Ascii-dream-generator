@@ -6,10 +6,10 @@ import {
   CHAR_SIZE_RANGE,
   CONTRAST_RANGE,
   DESKTOP_MEDIA_QUERY,
-  DITHER_RANGE,
   DOWNLOAD_FORMATS,
   GLITCH_RANGE,
   LANDSCAPE_PHONE_MEDIA_QUERY,
+  TONES_RANGE,
 } from "@/constants";
 import { useGeneratorStore } from "@/stores/generatorStore";
 import CharSelect from "./CharSelect.vue";
@@ -31,7 +31,7 @@ defineProps({
 
 const emit = defineEmits(["download"]);
 
-const { contrast, blackPoint, dither, invert, stretch, charSize, charSet, glitch, motion } =
+const { contrast, blackPoint, tones, invert, stretch, charSize, charSet, glitch, motion } =
   storeToRefs(useGeneratorStore());
 
 // Portrait phones: a bottom drawer. Desktop and landscape phones: an always-open panel.
@@ -213,10 +213,10 @@ onBeforeUnmount(() => {
           />
 
           <SliderComponent
-            v-model="dither"
-            label="Dither"
-            :min="DITHER_RANGE.min"
-            :max="DITHER_RANGE.max"
+            v-model="tones"
+            label="Tones"
+            :min="TONES_RANGE.min"
+            :max="TONES_RANGE.max"
           />
 
           <SliderComponent

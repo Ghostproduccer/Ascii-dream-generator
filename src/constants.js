@@ -32,10 +32,11 @@ export const CHARSETS = [
 ];
 
 // Tone: contrast 50 = neutral; black point = how much of the quiet end stays
-// empty; dither = Bayer strength between neighbouring glyphs (0 = off).
+// empty; tones = how many glyphs of the charset are used (max = all of them).
+// Fewer tones than the charset has switch Bayer dithering on between them.
 export const CONTRAST_RANGE = { min: 0, max: 100 };
 export const BLACK_POINT_RANGE = { min: 0, max: 100 };
-export const DITHER_RANGE = { min: 0, max: 100 };
+export const TONES_RANGE = { min: 2, max: 32 };
 // Character size in px. min = finest detail (right end of the Definition slider).
 export const CHAR_SIZE_RANGE = { min: 6, max: 40 };
 // 0 = off; 100 = many oversized chars.
@@ -44,7 +45,7 @@ export const GLITCH_RANGE = { min: 0, max: 100 };
 export const DEFAULT_SETTINGS = {
   contrast: 50,
   blackPoint: 10,
-  dither: 0,
+  tones: 32,
   invert: false,
   // true: stretched to fill the canvas; false: the whole image fits, undistorted.
   stretch: true,
