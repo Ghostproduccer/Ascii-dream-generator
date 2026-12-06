@@ -96,4 +96,20 @@ describe("buildSvg", () => {
       '<use xlink:href="#g1" transform="translate(5 5) scale(0.05)" fill="#00ff00"/>',
     );
   });
+
+  it("draws tile glyphs in their ink on an accent block, under the glyphs", () => {
+    const svg = buildSvg({
+      ...base,
+      lines: ["@#"],
+      outlines,
+      order: ["#", "@"],
+      tile: { chars: new Set(["#"]), color: "#ff7a1a", ink: "#000000" },
+      cellStyle: () => ({ fill: "#00ff00" }),
+    });
+    expect(svg).toContain('<g id="tiles" fill="#ff7a1a">');
+    expect(svg).toContain('<rect x="10" y="0" width="10" height="10"/>');
+    expect(svg).toContain('<g id="glyph-#" fill="#000000">');
+    expect(svg).toContain('<use xlink:href="#g0" transform="translate(15 5) scale(0.1)"/>');
+    expect(svg.indexOf('id="tiles"')).toBeLessThan(svg.indexOf('id="glyph-#"'));
+  });
 });

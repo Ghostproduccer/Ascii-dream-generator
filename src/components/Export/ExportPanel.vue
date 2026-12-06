@@ -67,7 +67,7 @@ const current = computed(() => formatOf(kind.value));
 const blockedReason = ({ value, motion }) => {
   if (!info.value?.ready) return "Load an image or video";
   if (value === "svg" && props.relief) return "Turn off 3D to export SVG";
-  if (value === "frames" && isWebcam.value) return "Not available for the webcam";
+  if (value === "frames" && isWebcam.value) return "Not available for the camera";
   if (motion && info.value.mediaKind === "image" && !props.motion) {
     return "Turn on FX Motion to export motion";
   }

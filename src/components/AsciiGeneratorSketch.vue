@@ -105,7 +105,7 @@ let levelsTarget = levels;
 let levelsAt = -Infinity;
 let glyphChars = [];
 let dithered = false;
-let accentFrom = 0;
+let glyphStyles = new Int32Array(1);
 let frameDirty = false;
 let loadToken = 0;
 let liveRecorder = null;
@@ -192,15 +192,21 @@ function syncFrame() {
 
 function ensureAtlas(cols) {
   if (!atlasDirty || !fontFamily) return;
+  const charset = CHARSETS.find((c) => c.value === props.charSet) ?? {};
+  const accent = charset.accent ?? "";
+  const tile = charset.tile ?? "";
   const { chars, coverages } = measureGlyphs(props.charSet, fontFamily);
-  const sorted = sortByCoverage(chars.slice(0, MAX_GLYPHS), coverages.slice(0, MAX_GLYPHS));
+  // A cut-out glyph inks the rest of its tile.
+  const inks = coverages.map((c, i) => (tile.includes(chars[i]) ? 1 - c : c));
+  const sorted = sortByCoverage(chars.slice(0, MAX_GLYPHS), inks.slice(0, MAX_GLYPHS));
   glyphChars = sorted.chars;
+  glyphStyles = Int32Array.from(glyphChars, (c) =>
+    tile.includes(c) ? 2 : accent.includes(c) ? 1 : 0,
+  );
   // The tile row must fit the GPU's texture limit (big characters at 4K).
   const naturalTile = Math.ceil(canvas.width / cols);
   const tilePx = Math.min(naturalTile, Math.floor(renderer.maxSize() / glyphChars.length));
-  const charset = CHARSETS.find((c) => c.value === props.charSet) ?? {};
   dithered = !!charset.dither;
-  accentFrom = glyphChars.length - (charset.accent ?? 0);
   const fontPx = props.charSize * frame.density * (tilePx / naturalTile);
   const atlas = buildGlyphAtlas(glyphChars, tilePx, fontPx, fontFamily);
   renderer.setAtlas(atlas, glyphChars.length, tilePx, sorted.coverage);
@@ -232,7 +238,7 @@ function drawNow(phase = null) {
     dither: dithered ? 1 : 0,
     scale: props.scale,
     color: props.color,
-    accentFrom,
+    styles: glyphStyles,
     accentColor: ACCENT_RGB,
     invert: props.invert,
     strength: props.glitch / 100,
@@ -489,7 +495,15 @@ function exportSvg({ transparent }) {
     charSize: props.charSize,
     tileW,
     tileH,
-    accent: { chars: new Set(glyphChars.slice(accentFrom)), color: ACCENT_COLOR },
+    accent: {
+      chars: new Set(glyphChars.filter((_, i) => glyphStyles[i] === 1)),
+      color: ACCENT_COLOR,
+    },
+    tile: {
+      chars: new Set(glyphChars.filter((_, i) => glyphStyles[i] === 2)),
+      color: ACCENT_COLOR,
+      ink: CANVAS_COLOR,
+    },
     outlines: (!fontFailed.value && outlineCache.get(props.charSet)) || new Map(),
     unit: OUTLINE_UNIT,
     order: glyphChars,

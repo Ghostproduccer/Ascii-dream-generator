@@ -28,14 +28,16 @@ export const INK_COLOR = "#ffffff";
 // Glyphs are ordered by measured ink at render time; the order here is the
 // preview's, densest first.
 //   dither: Bayer-dither between glyphs
-//   accent: how many of the densest glyphs are drawn in ACCENT_COLOR
+//   accent: glyphs drawn in ACCENT_COLOR
+//   tile: glyphs cut out of an ACCENT_COLOR block
 export const CHARSETS = [
   { name: "Ascii Dreams", value: "@%#*+=-:. " },
   { name: "1-Bit", value: "■ ", dither: true },
-  { name: "Stipple", value: ":. ", dither: true },
-  { name: "Halftone", value: "█●•· ", dither: true },
-  { name: "Hatch", value: "▓#X/· " },
-  { name: "Specimen", value: "MN@O0o· ", accent: 2 },
+  { name: "Stipple", value: "•:·. ", dither: true },
+  { name: "Halftone", value: "█◉●•· ", dither: true },
+  { name: "Hatch", value: "▓#╳X×/-· " },
+  { name: "Specimen", value: "█▓M▚N▞@Ø#0▒o¦~_· ", tile: "▚", dither: true },
+  { name: "Tagged", value: "M●◉@0ONo:· ", accent: "·" },
   { name: "Blocks", value: "█▓▒░▙▛▜▟▚▞▖▗▘▝ " },
   { name: "Circuit", value: "╬╋╪┼╂├┤┬┴═─│┄┈ " },
   { name: "Chinese", value: "龘鬱靈龍夢墨雲電風雨字木水人十一丶 " },

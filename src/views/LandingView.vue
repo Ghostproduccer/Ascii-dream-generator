@@ -63,14 +63,12 @@ const handleWebcam = async () => {
 
     <AsciiAnimationComponent :frames="frames" :interval="300" />
 
-    <p>⊹₊˚‧ Upload an image or video, or use your webcam! ‧˚₊⊹</p>
-
     <div class="actions">
       <ButtonComponent class="upload-btn" variant="primary" size="md" @click="handleClickUpload">
         Upload
       </ButtonComponent>
       <ButtonComponent class="upload-btn" variant="secondary" size="md" @click="handleWebcam">
-        Webcam
+        Camera
       </ButtonComponent>
     </div>
     <p v-if="webcamError" class="error" role="alert">{{ webcamError }}</p>
@@ -103,13 +101,8 @@ const handleWebcam = async () => {
     padding: 0;
   }
 }
-p {
-  margin: 0.25rem 0.5rem 1rem 0.5rem;
-  font-size: 1rem;
-  color: var(--color-primary);
-  text-align: center;
-}
 .actions {
+  margin-top: 1rem;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;

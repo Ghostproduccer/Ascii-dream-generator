@@ -192,7 +192,7 @@ export function createAsciiRenderer(canvas) {
       gl.uniform1f(gu.uTilePx, atlas.tilePx);
       gl.uniformMatrix4fv(gu.uViewProj, false, s.viewProj);
       gl.uniform1f(gu.uDepth, s.depth);
-      gl.uniform1i(gu.uAccentFrom, s.accentFrom);
+      gl.uniform1iv(gu["uStyle[0]"], s.styles);
       gl.uniform3fv(gu.uAccent, s.accentColor);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.cols * s.rows);
       gl.activeTexture(gl.TEXTURE0);

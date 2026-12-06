@@ -247,10 +247,13 @@ void main() {
 export const GLYPHS_FS = /* glsl */ `#version 300 es
 precision highp float;
 
+const int MAX_GLYPHS = ${MAX_GLYPHS};
+
 uniform sampler2D uAtlas;
 uniform int uCount;
 uniform float uTilePx;
-uniform int uAccentFrom;
+// Per glyph: 0 ink, 1 accent colour, 2 cut out of an accent block.
+uniform int uStyle[MAX_GLYPHS];
 uniform vec3 uAccent;
 
 in vec2 vUv;
@@ -263,6 +266,11 @@ void main() {
   float inset = 0.5 / uTilePx;
   vec2 local = clamp(vUv, inset, 1.0 - inset);
   float a = texture(uAtlas, vec2((vGlyph + local.x) / float(uCount), local.y)).a;
-  vec3 color = vGlyph >= float(uAccentFrom) ? uAccent : vTint;
+  int style = uStyle[int(vGlyph)];
+  if (style == 2) {
+    outColor = vec4(uAccent * (1.0 - a), 1.0 - a);
+    return;
+  }
+  vec3 color = style == 1 ? uAccent : vTint;
   outColor = vec4(color * a, a);
 }`;
