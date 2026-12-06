@@ -132,7 +132,9 @@ export function usePinchZoom(viewport, { onDoubleTap } = {}) {
 
     pan = null;
     const isTap =
-      downAt && Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y) < TAP_SLOP;
+      event.type !== "pointercancel" &&
+      downAt &&
+      Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y) < TAP_SLOP;
     downAt = null;
     if (!isTap) {
       lastTap = null;
