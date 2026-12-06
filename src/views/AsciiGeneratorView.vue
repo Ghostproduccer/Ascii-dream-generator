@@ -1,13 +1,14 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import AsciiGeneratorSketch from "@/components/AsciiGeneratorSketch.vue";
 import ToolBox from "@/components/Toolbox/ToolBox.vue";
 import ExportPanel from "@/components/Export/ExportPanel.vue";
 import { useGeneratorStore } from "@/stores/generatorStore";
+import { EXPORT_SIZES } from "@/constants";
 
 const store = useGeneratorStore();
-const { source, settings } = storeToRefs(store);
+const { source, settings, cameraCount } = storeToRefs(store);
 const sketchRef = ref(null);
 const sourceError = ref("");
 
@@ -30,6 +31,29 @@ const onWebcam = async () => {
   }
 };
 
+const onFlipCamera = async () => {
+  try {
+    await store.flipCamera();
+    sourceError.value = "";
+  } catch (e) {
+    console.error("Camera switch error:", e);
+    sourceError.value = "Couldn't switch camera";
+  }
+};
+
+const startCameraRecording = async () => {
+  try {
+    sourceError.value = "";
+    await sketchRef.value?.exporter.startLive({ longSide: EXPORT_SIZES.hd, fps: 30 });
+  } catch (e) {
+    console.error("Video recording error:", e);
+    sourceError.value = e?.message || "Recording failed";
+  }
+};
+
+const FLIP_ICON =
+  "M2.5 6.5A5.5 5.5 0 0 1 13 5M13 1.5V5H9.5M13.5 9.5A5.5 5.5 0 0 1 3 11M3 14.5V11h3.5";
+
 const exportOpen = ref(false);
 
 const errorMessage = computed(() => sourceError.value || sketchRef.value?.error || "");
@@ -40,10 +64,32 @@ const aspect = computed(() => sketchRef.value?.aspect ?? 4 / 3);
 const progressPct = computed(() => Math.round((sketchRef.value?.progress ?? 0) * 100));
 const togglePlay = () => sketchRef.value?.togglePlay();
 const stopRecording = () => sketchRef.value?.stopRecording();
+const liveRecording = computed(() => recordingKind.value === "live");
+const toggleCameraRecording = () =>
+  liveRecording.value ? stopRecording() : startCameraRecording();
+
+const recordSeconds = ref(0);
+let recordTimer = null;
+watch(liveRecording, (live) => {
+  clearInterval(recordTimer);
+  recordSeconds.value = 0;
+  if (live) recordTimer = setInterval(() => recordSeconds.value++, 1000);
+});
+const recordClock = computed(() => {
+  const m = Math.floor(recordSeconds.value / 60);
+  const sec = recordSeconds.value % 60;
+  return `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+});
 
 // iPhone Safari has no element Fullscreen API: there it's a fixed layer (CSS).
 const canvasEl = ref(null);
 const fullscreen = ref(false);
+const cameraMode = computed(() => fullscreen.value && mediaKind.value === "webcam");
+
+const touchQuery = matchMedia("(pointer: coarse)");
+const isPhone = ref(touchQuery.matches);
+const onPointerTypeChange = (event) => (isPhone.value = event.matches);
+const phoneCamera = computed(() => isPhone.value && mediaKind.value === "webcam");
 const fsElement = () => document.fullscreenElement ?? document.webkitFullscreenElement ?? null;
 
 async function toggleFullscreen() {
@@ -94,11 +140,14 @@ const onKeydown = (event) => {
 };
 onMounted(() => {
   window.addEventListener("keydown", onKeydown);
+  touchQuery.addEventListener("change", onPointerTypeChange);
   document.addEventListener("fullscreenchange", onFullscreenChange);
   document.addEventListener("webkitfullscreenchange", onFullscreenChange);
 });
 onBeforeUnmount(() => {
+  clearInterval(recordTimer);
   window.removeEventListener("keydown", onKeydown);
+  touchQuery.removeEventListener("change", onPointerTypeChange);
   document.removeEventListener("fullscreenchange", onFullscreenChange);
   document.removeEventListener("webkitfullscreenchange", onFullscreenChange);
   if (store.source?.kind === "webcam") store.stopSource();
@@ -156,7 +205,7 @@ function onDrop(event) {
           :fullscreen="fullscreen"
           @exit-fullscreen="exitFullscreen"
         />
-        <div class="canvas-overlay">
+        <div v-if="!cameraMode" class="canvas-overlay">
           <button
             v-if="recordingKind === 'live'"
             type="button"
@@ -168,6 +217,29 @@ function onDrop(event) {
           <span v-else-if="recordingKind === 'file'" class="overlay-btn rec" role="status">
             <span class="rec-dot" aria-hidden="true">●</span> REC {{ progressPct }}%
           </span>
+          <template v-else-if="mediaKind === 'webcam'">
+            <button
+              v-if="!isPhone"
+              type="button"
+              class="overlay-btn"
+              aria-label="Record video"
+              @click="startCameraRecording"
+            >
+              <span class="rec-dot idle" aria-hidden="true">●</span> REC
+            </button>
+            <button
+              v-if="cameraCount > 1"
+              type="button"
+              class="overlay-btn"
+              aria-label="Switch camera"
+              title="Switch camera"
+              @click="onFlipCamera"
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <path :d="FLIP_ICON" fill="none" stroke="currentColor" stroke-width="1.5" />
+              </svg>
+            </button>
+          </template>
           <button
             v-else-if="mediaKind === 'video' && !fullscreen"
             type="button"
@@ -182,11 +254,24 @@ function onDrop(event) {
           v-if="!fullscreen"
           type="button"
           class="overlay-btn fullscreen-btn"
-          aria-label="Full screen"
-          title="Full screen (F)"
+          :aria-label="phoneCamera ? 'Open camera' : 'Full screen'"
+          :title="phoneCamera ? 'Open camera' : 'Full screen (F)'"
           @click="toggleFullscreen"
         >
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <svg
+            v-if="phoneCamera"
+            viewBox="0 0 16 16"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            aria-hidden="true"
+          >
+            <path d="M1.5 4.5h3l1.5-2h4l1.5 2h3v9h-13z" />
+            <circle cx="8" cy="9" r="2.5" />
+          </svg>
+          <svg v-else viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
             <path
               d="M1 5V1h4M11 1h4v4M15 11v4h-4M5 15H1v-4"
               fill="none"
@@ -195,6 +280,50 @@ function onDrop(event) {
             />
           </svg>
         </button>
+        <template v-if="cameraMode">
+          <div v-if="liveRecording" class="camera-timer" role="status">
+            <span class="rec-dot" aria-hidden="true">●</span> {{ recordClock }}
+          </div>
+          <div class="camera-bar">
+            <p v-if="errorMessage" class="camera-error" role="alert">{{ errorMessage }}</p>
+            <button
+              type="button"
+              class="camera-side"
+              aria-label="Exit full screen"
+              @click="toggleFullscreen"
+            >
+              <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true">
+                <path
+                  d="M3 3l10 10M13 3L3 13"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="shutter"
+              :class="{ recording: liveRecording }"
+              :aria-label="liveRecording ? 'Stop recording' : 'Record video'"
+              @click="toggleCameraRecording"
+            >
+              <span class="shutter-core" aria-hidden="true"></span>
+            </button>
+            <button
+              v-if="cameraCount > 1 && !liveRecording"
+              type="button"
+              class="camera-side"
+              aria-label="Switch camera"
+              @click="onFlipCamera"
+            >
+              <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true">
+                <path :d="FLIP_ICON" fill="none" stroke="currentColor" stroke-width="1.5" />
+              </svg>
+            </button>
+            <span v-else class="camera-side" aria-hidden="true"></span>
+          </div>
+        </template>
         <div v-if="dragging" class="drop-hint" aria-hidden="true">Drop your image or video</div>
       </div>
     </div>
@@ -207,7 +336,7 @@ function onDrop(event) {
               New file
               <input type="file" accept="image/*,video/*" @change="onFileChange" />
             </label>
-            <button type="button" class="custom-file-upload" @click="onWebcam">Webcam</button>
+            <button type="button" class="custom-file-upload" @click="onWebcam">Camera</button>
           </div>
           <p v-if="errorMessage" class="source-error" role="alert">{{ errorMessage }}</p>
         </template>
@@ -312,6 +441,7 @@ function onDrop(event) {
   left: var(--overlay-inset);
   bottom: var(--overlay-inset);
   display: flex;
+  gap: 0.5rem;
 }
 
 .overlay-btn {
@@ -352,9 +482,102 @@ span.overlay-btn {
   }
 }
 
+.rec-dot.idle {
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rec-dot {
     animation: none;
+  }
+}
+
+.camera-timer {
+  position: absolute;
+  top: calc(1rem + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.2rem 0.6rem;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-canvas) 60%, transparent);
+}
+
+.camera-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  justify-items: center;
+  padding: 1rem 1.5rem calc(1.5rem + env(safe-area-inset-bottom));
+  background: color-mix(in srgb, var(--color-canvas) 50%, transparent);
+}
+
+.camera-error {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 0.25rem 1rem;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--color-danger);
+}
+
+.camera-side {
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  color: var(--color-primary);
+  background: none;
+  border: 1px solid var(--color-muted);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+span.camera-side {
+  border: none;
+}
+
+.shutter {
+  display: grid;
+  place-items: center;
+  width: 4.5rem;
+  height: 4.5rem;
+  padding: 0;
+  background: none;
+  border: 3px solid var(--color-primary);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.shutter-core {
+  width: 3.4rem;
+  height: 3.4rem;
+  border-radius: 50%;
+  background: var(--color-danger);
+  transition:
+    width 0.2s,
+    height 0.2s,
+    border-radius 0.2s;
+}
+
+.shutter.recording .shutter-core {
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 0.25rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shutter-core {
+    transition: none;
   }
 }
 

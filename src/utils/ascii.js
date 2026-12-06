@@ -59,6 +59,7 @@ const num = (v) => String(Math.round(v * 100) / 100);
 
 // outlines: char -> path data centred on (0, 0) at font size `unit`; chars
 // without one (not in the font) fall back to <text>.
+// tile: chars drawn in `ink` on a `color` block filling their cell.
 export const buildSvg = ({
   lines,
   width,
@@ -71,8 +72,10 @@ export const buildSvg = ({
   order = [],
   background = null,
   accent,
+  tile,
   cellStyle,
 }) => {
+  const plain = (char) => !accent?.chars.has(char) && !tile?.chars.has(char);
   const ids = new Map(order.map((char, i) => [char, `g${i}`]));
   const glyphId = (char) => {
     if (!ids.has(char)) ids.set(char, `u${char.codePointAt(0).toString(16)}`);
@@ -80,14 +83,24 @@ export const buildSvg = ({
   };
 
   const cells = new Map();
+  const blocks = [];
   lines.forEach((line, row) => {
     Array.from(line).forEach((char, col) => {
       if (char === " ") return;
       const x = num(col * tileW + tileW / 2);
       const y = num(row * tileH + tileH / 2);
       const style = cellStyle?.(row, col) ?? {};
-      const fill = !accent?.chars.has(char) && style.fill ? ` fill="${style.fill}"` : "";
+      const fill = plain(char) && style.fill ? ` fill="${style.fill}"` : "";
       const scale = style.scale !== undefined && style.scale < 1 ? style.scale : 1;
+      if (tile?.chars.has(char)) {
+        const w = tileW * scale;
+        const h = tileH * scale;
+        const left = col * tileW + (tileW - w) / 2;
+        const top = row * tileH + (tileH - h) / 2;
+        blocks.push(
+          `<rect x="${num(left)}" y="${num(top)}" width="${num(w)}" height="${num(h)}"/>`,
+        );
+      }
       if (!cells.has(char)) cells.set(char, []);
       cells
         .get(char)
@@ -115,8 +128,13 @@ export const buildSvg = ({
   if (background) {
     parts.push(`<rect id="background" width="${width}" height="${height}" fill="${background}"/>`);
   }
+  if (blocks.length) parts.push(`<g id="tiles" fill="${tile.color}">`, ...blocks, "</g>");
   chars.forEach((char) => {
-    const fill = accent?.chars.has(char) ? accent.color : INK_COLOR;
+    const fill = tile?.chars.has(char)
+      ? tile.ink
+      : accent?.chars.has(char)
+        ? accent.color
+        : INK_COLOR;
     const text = outlines.has(char)
       ? ""
       : ` font-family="monospace" font-size="${num(charSize)}" text-anchor="middle" dominant-baseline="central"`;
