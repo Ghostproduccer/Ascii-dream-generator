@@ -1,7 +1,6 @@
 <script setup>
 import { computed } from "vue";
 
-// click, disabled and aria-* fall through to the native <button>.
 const props = defineProps({
   variant: {
     type: String,
@@ -48,7 +47,6 @@ const classes = computed(() => ["btn", `btn--${props.variant}`, `btn--${props.si
   color: var(--color-muted);
 }
 
-/* Hover only where it exists, so styles don't stick after a tap. */
 @media (hover: hover) {
   .btn--primary:hover {
     background: var(--color-primary);

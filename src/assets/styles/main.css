@@ -1,6 +1,5 @@
 @import "./base.css";
 
-/* Mobile first: views own their layout and spacing. */
 html,
 body {
   height: 100%;
@@ -25,8 +24,6 @@ body {
     padding: 2rem;
   }
 
-  /* The generator uses the whole window, so its canvas can be as big as
-     possible, inside a wider margin. */
   #app:has(> .layout) {
     max-width: none;
     padding: var(--generator-margin);

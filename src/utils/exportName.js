@@ -1,5 +1,4 @@
-// Nearest even integer: video encoders want even dimensions.
-const even = (v) => Math.max(2, 2 * Math.round(v / 2));
+import { even } from "./frame";
 
 export function pixelSize(longSide, aspect) {
   return aspect >= 1
@@ -9,7 +8,7 @@ export function pixelSize(longSide, aspect) {
 
 const pad = (n) => String(n).padStart(2, "0");
 
-export const timestamp = (d) =>
+const timestamp = (d) =>
   `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-` +
   `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
 
