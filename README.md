@@ -1,3 +1,7 @@
+# Ascii Dreams Generator
+
+**[Try it live →](https://ascii.ghostproduccer.workers.dev)**
+
 A browser tool that turns images, videos and your webcam into ASCII art, with PNG, JPG, SVG, TXT, frame and MP4 export.
 
 ## Run the app
@@ -31,17 +35,20 @@ src/
   components/           UI components (AsciiGeneratorSketch drives the renderer)
   views/                Pages: LandingView and AsciiGeneratorView
 public/
-  _headers              Cloudflare Pages cache and security headers
+  _headers              Cloudflare cache and security headers
 ```
 
 ## Browser support
 
 The preview needs WebGL2. Video export uses WebCodecs for MP4 and falls back to MediaRecorder where WebCodecs is missing.
 
-## Deploy (Cloudflare Pages)
+## Deploy (Cloudflare Workers)
+
+The site is a static Worker connected to GitHub: every merge into `main` builds and deploys it, and other branches get preview links.
 
 - Build command: `npm run build`
-- Output directory: `dist`
-- Node version: 20 or newer
+- Deploy command: `npx wrangler deploy`
+- Non-production branch deploy command: `npx wrangler versions upload`
+- Build variable: `NODE_VERSION` = `22`
 
-Unknown paths fall back to `index.html` automatically (no `404.html` is built), so history-mode routes work without a redirects file.
+`wrangler.jsonc` serves `dist/` and sends unknown paths to `index.html`, so history-mode routes work on reload. The Worker name there must match the Worker's name in the dashboard.
