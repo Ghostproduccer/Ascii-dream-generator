@@ -1,6 +1,7 @@
 import { FONT_URL, INK_COLOR } from "@/constants";
 
 const FAMILY = "AsciiDreamsGlyphs";
+export const FALLBACK_FONT = "monospace";
 let fontLoad = null;
 
 // Resolves to a CSS font-family list, falling back to the system monospace.
@@ -13,7 +14,7 @@ export const loadGlyphFont = () =>
       return `"${FAMILY}", monospace`;
     } catch (e) {
       console.error("Font load error:", e);
-      return "monospace";
+      return FALLBACK_FONT;
     }
   })());
 

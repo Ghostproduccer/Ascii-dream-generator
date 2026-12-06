@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   ACCENT_COLOR,
   CANVAS_COLOR,
@@ -24,7 +24,7 @@ import { loadOutlines, OUTLINE_UNIT } from "@/render/svgOutlines";
 import { encodeMp4, videoBitrate, videoConfig } from "@/render/videoExport";
 import { MAX_GLYPHS, createAsciiRenderer } from "@/render/asciiRenderer";
 import { IDENTITY, reliefCamera } from "@/render/camera";
-import { buildGlyphAtlas, loadGlyphFont, measureGlyphs } from "@/render/glyphAtlas";
+import { FALLBACK_FONT, buildGlyphAtlas, loadGlyphFont, measureGlyphs } from "@/render/glyphAtlas";
 import { computeLevels, keyOutBlack, smoothLevels, sortByCoverage } from "@/render/tone";
 import {
   HAS_FRAME_CALLBACK,
@@ -63,6 +63,8 @@ const recordingKind = ref(null);
 const progress = ref(0);
 const mediaKind = ref(null);
 const playing = ref(false);
+const error = ref("");
+const fontFailed = ref(false);
 const aspect = ref(CANVAS_WIDTH / CANVAS_HEIGHT);
 
 const { scale: zoom, reset: resetZoom } = usePinchZoom(viewport, {
@@ -245,7 +247,7 @@ function drawNow(phase = null) {
 }
 
 function requestDraw() {
-  if (offline || loopFrame !== null || pendingFrame !== null) return;
+  if (!canvas || offline || loopFrame !== null || pendingFrame !== null) return;
   pendingFrame = requestAnimationFrame(() => {
     pendingFrame = null;
     drawNow();
@@ -260,7 +262,7 @@ function tick() {
 // A loop only while the picture changes by itself; new video frames otherwise
 // request their own draw (watchFrames).
 function syncLoop() {
-  if (offline) return;
+  if (!canvas || offline) return;
   const moving = activeMotion() || (videoPlaying() && !HAS_FRAME_CALLBACK);
   if (moving && loopFrame === null) {
     loopStart = performance.now();
@@ -280,6 +282,7 @@ function initRenderer() {
   } catch (e) {
     renderer = null;
     console.error(e);
+    error.value = "This browser can't render the preview (WebGL2 needed)";
     return;
   }
   atlasDirty = true;
@@ -364,6 +367,7 @@ async function loadSource(src) {
     }
     dropVideo();
     sourceMedia = media;
+    if (renderer) error.value = "";
     mirrored = src.kind === "webcam" && src.mirrored;
     mediaKind.value = src.kind;
     seed = Math.floor(Math.random() * 2 ** 32);
@@ -384,6 +388,7 @@ async function loadSource(src) {
     repaint();
   } catch (e) {
     console.error("Source load error:", e);
+    if (token === loadToken) error.value = "Couldn't open this file";
   }
 }
 
@@ -404,11 +409,13 @@ function withExportSize(size, fn) {
   const saved = frame;
   exporting = true;
   const restore = () => {
+    exporting = false;
+    if (!canvas) return;
     frame = saved;
     sizeCanvas();
     atlasDirty = true;
-    exporting = false;
     drawNow();
+    syncFrame();
   };
   let result;
   try {
@@ -466,6 +473,7 @@ function exportStill({ format, longSide, transparent }) {
 const readGrid = () => cellsToGrid(renderer.readCells(), glyphChars, props);
 
 async function prepareSvg() {
+  if (fontFailed.value) return;
   const key = props.charSet;
   if (!outlineCache.has(key)) outlineCache.set(key, await loadOutlines(Array.from(key)));
 }
@@ -482,7 +490,7 @@ function exportSvg({ transparent }) {
     tileW,
     tileH,
     accent: { chars: new Set(glyphChars.slice(accentFrom)), color: ACCENT_COLOR },
-    outlines: outlineCache.get(props.charSet) ?? new Map(),
+    outlines: (!fontFailed.value && outlineCache.get(props.charSet)) || new Map(),
     unit: OUTLINE_UNIT,
     order: glyphChars,
     background: transparent ? null : CANVAS_COLOR,
@@ -503,7 +511,9 @@ function exportTxt() {
 
 function clipPlan(fps) {
   if (mediaKind.value === "video" && sourceIsVideo()) {
-    return { frames: Math.max(1, Math.floor(sourceMedia.duration * fps)), video: sourceMedia };
+    const { duration } = sourceMedia;
+    const frames = Number.isFinite(duration) ? Math.max(1, Math.floor(duration * fps)) : 0;
+    return { frames, video: sourceMedia };
   }
   return { frames: Math.round(MOTION_LOOP_SECONDS * fps), video: null };
 }
@@ -522,6 +532,7 @@ async function runOffline({ longSide, fps, signal }, body) {
   assertReady();
   const size = exportSize(longSide);
   const plan = clipPlan(fps);
+  if (!plan.frames) throw new Error("Can't read this video's length");
   if (plan.frames > MAX_EXPORT_FRAMES) {
     throw new Error(
       `Too long to export: up to ${Math.floor(MAX_EXPORT_FRAMES / fps)} s at ${fps} fps`,
@@ -532,7 +543,7 @@ async function runOffline({ longSide, fps, signal }, body) {
 
   recording.value = true;
   recordingKind.value = "export";
-  recordingMotion = true;
+  if (!video) recordingMotion = true;
   offline = true;
   cancelAnimationFrame(loopFrame);
   cancelAnimationFrame(pendingFrame);
@@ -551,7 +562,7 @@ async function runOffline({ longSide, fps, signal }, body) {
       paintSource();
       frameDirty = false;
     }
-    drawNow((time % MOTION_LOOP_SECONDS) / MOTION_LOOP_SECONDS);
+    drawNow(activeMotion() ? (time % MOTION_LOOP_SECONDS) / MOTION_LOOP_SECONDS : null);
   };
 
   try {
@@ -761,6 +772,9 @@ function stopLiveRecording() {
 }
 
 defineExpose({
+  error: computed(
+    () => error.value || (fontFailed.value ? "The font didn't load: reload the page" : ""),
+  ),
   recording,
   recordingKind,
   progress,
@@ -783,13 +797,11 @@ defineExpose({
 
 // Drag to tilt the relief: one finger, unzoomed (pinch stays zoom).
 let tiltPointer = null;
-let pointerCount = 0;
 const clampTilt = (v) => Math.max(-MAX_TILT, Math.min(MAX_TILT, v));
 
 function onTiltDown(event) {
-  pointerCount++;
   tiltPointer =
-    pointerCount === 1 && props.relief && zoom.value <= 1
+    event.isPrimary && event.button === 0 && props.relief && zoom.value <= 1
       ? { id: event.pointerId, x: event.clientX, y: event.clientY }
       : null;
 }
@@ -804,7 +816,6 @@ function onTiltMove(event) {
 }
 
 function onTiltUp() {
-  pointerCount = Math.max(0, pointerCount - 1);
   tiltPointer = null;
 }
 
@@ -850,6 +861,7 @@ onMounted(async () => {
   syncLoop();
 
   fontFamily = await loadGlyphFont();
+  fontFailed.value = fontFamily === FALLBACK_FONT;
   atlasDirty = true;
   requestDraw();
 });

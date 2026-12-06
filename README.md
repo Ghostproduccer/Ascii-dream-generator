@@ -1,4 +1,4 @@
-A simple tool for generating ASCII art from your images.
+A browser tool that turns images, videos and your webcam into ASCII art, with PNG, JPG, SVG, TXT, frame and MP4 export.
 
 ## Run the app
 
@@ -21,12 +21,26 @@ A simple tool for generating ASCII art from your images.
 
 ```
 src/
-  constants.js          Charsets, slider ranges, defaults, download formats
-  router.js             Routes (/generate is lazy-loaded and needs an image)
-  stores/               Pinia store: selected image + generator settings
-  utils/ascii.js        Pure image-to-ASCII logic (tested in ascii.test.js)
-  utils/download.js     Browser download helpers
-  composables/          Reusable Vue logic (useTicker for animations)
-  components/           UI components (AsciiGeneratorSketch draws with p5)
+  constants.js          Charsets, slider ranges, defaults, export formats
+  router.js             Routes (/generate is lazy-loaded and needs a source)
+  stores/               Pinia store: selected source + generator settings
+  render/               WebGL2 renderer, glyph atlas, tone mapping, MP4 export
+  utils/                Pure helpers: grid/SVG building, zip, downloads, naming
+  composables/          Reusable Vue logic (ticker, pinch zoom)
+  components/           UI components (AsciiGeneratorSketch drives the renderer)
   views/                Pages: LandingView and AsciiGeneratorView
+public/
+  _headers              Cloudflare Pages cache and security headers
 ```
+
+## Browser support
+
+The preview needs WebGL2. Video export uses WebCodecs for MP4 and falls back to MediaRecorder where WebCodecs is missing.
+
+## Deploy (Cloudflare Pages)
+
+- Build command: `npm run build`
+- Output directory: `dist`
+- Node version: 20 or newer
+
+Unknown paths fall back to `index.html` automatically (no `404.html` is built), so history-mode routes work without a redirects file.

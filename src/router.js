@@ -10,6 +10,7 @@ const routes = [
     component: () => import("./views/AsciiGeneratorView.vue"),
     beforeEnter: () => (useGeneratorStore().source ? true : "/"),
   },
+  { path: "/:pathMatch(.*)*", redirect: "/" },
 ];
 
 export const router = createRouter({
