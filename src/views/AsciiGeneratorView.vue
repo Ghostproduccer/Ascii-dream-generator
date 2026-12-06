@@ -336,7 +336,7 @@ function onDrop(event) {
               New file
               <input type="file" accept="image/*,video/*" @change="onFileChange" />
             </label>
-            <button type="button" class="custom-file-upload" @click="onWebcam">Webcam</button>
+            <button type="button" class="custom-file-upload" @click="onWebcam">Camera</button>
           </div>
           <p v-if="errorMessage" class="source-error" role="alert">{{ errorMessage }}</p>
         </template>

@@ -21,7 +21,11 @@ const pad = (n) => String(n).padStart(2, "0");
 const preview = computed(() =>
   Array.from(current.value.value.trimEnd())
     .slice(0, 12)
-    .map((char, i) => ({ char, accent: i < (current.value.accent ?? 0) })),
+    .map((char) => ({
+      char,
+      accent: !!current.value.accent?.includes(char),
+      tile: !!current.value.tile?.includes(char),
+    })),
 );
 
 const step = (delta) => {
@@ -56,7 +60,9 @@ function onKeydown(event) {
         <span :id="`${id}-name`" class="name">{{ current.name }}</span>
       </div>
       <div class="glyphs" aria-hidden="true">
-        <span v-for="(g, i) in preview" :key="i" :class="{ accent: g.accent }">{{ g.char }}</span>
+        <span v-for="(g, i) in preview" :key="i" :class="{ accent: g.accent, tile: g.tile }">{{
+          g.char
+        }}</span>
       </div>
     </div>
     <div class="buttons">
@@ -122,6 +128,11 @@ function onKeydown(event) {
 
 .glyphs .accent {
   color: var(--color-accent);
+}
+
+.glyphs .tile {
+  color: var(--color-canvas);
+  background: var(--color-accent);
 }
 
 .buttons {
