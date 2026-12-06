@@ -1,13 +1,16 @@
 <script setup>
-defineProps({ label: { type: String, required: true } });
+defineProps({
+  label: { type: String, required: true },
+  latch: { type: Boolean, default: false },
+});
 const model = defineModel({ type: Boolean, default: false });
 </script>
 
 <template>
-  <label class="toggle" :class="{ on: model }">
-    <input v-model="model" class="input" type="checkbox" role="switch" />
+  <label class="toggle" :class="{ on: model, latch }">
+    <input v-model="model" class="input" type="checkbox" :role="latch ? undefined : 'switch'" />
     <span class="label-text">{{ label }}</span>
-    <span class="switch" aria-hidden="true"></span>
+    <span v-if="!latch" class="switch" aria-hidden="true"></span>
   </label>
 </template>
 
@@ -91,12 +94,31 @@ const model = defineModel({ type: Boolean, default: false });
   background: var(--color-background);
 }
 
+.latch {
+  transition: background-color 0.15s;
+}
+
+.latch.on {
+  background: var(--color-primary);
+}
+
+.latch.on .label-text {
+  color: var(--color-background);
+  font-weight: bold;
+}
+
+.latch:has(.input:focus-visible) {
+  outline: 1px solid var(--color-primary);
+  outline-offset: -3px;
+}
+
 .input:focus-visible ~ .switch {
   outline: 1px solid var(--color-primary);
   outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .latch,
   .switch,
   .switch::before,
   .label-text {

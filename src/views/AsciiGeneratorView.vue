@@ -417,7 +417,15 @@ button.custom-file-upload {
 }
 
 .source-error {
-  margin: 0;
+  /* Out of the flow, over the space above the buttons, so nothing shifts. */
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  margin: 0 0 0.25rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 0.8rem;
   color: var(--color-danger);
 }

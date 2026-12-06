@@ -214,7 +214,7 @@ onBeforeUnmount(() => {
         :disabled="recording"
         @click="emit('export')"
       >
-        {{ recording ? "Recording…" : "Export" }}
+        Export
       </button>
     </div>
 
@@ -254,8 +254,9 @@ onBeforeUnmount(() => {
             />
 
             <SliderComponent
-              v-if="relief"
               v-model="depth"
+              :class="{ off: !relief }"
+              :inert="!relief"
               label="3D Depth"
               :min="DEPTH_RANGE.min"
               :max="DEPTH_RANGE.max"
@@ -269,7 +270,7 @@ onBeforeUnmount(() => {
             <ToggleSwitch v-model="stretch" label="Stretch" />
             <ToggleSwitch v-model="scale" label="Scale" />
             <ToggleSwitch v-model="color" label="Color" />
-            <ToggleSwitch v-model="relief" label="3D" />
+            <ToggleSwitch v-model="relief" label="3D" latch />
             <ToggleSwitch v-model="motion" label="FX Motion" />
           </div>
 
@@ -283,7 +284,7 @@ onBeforeUnmount(() => {
               :disabled="recording"
               @click="emit('export')"
             >
-              {{ recording ? "Recording…" : "Export" }}
+              Export
             </button>
           </div>
         </div>
@@ -417,6 +418,10 @@ onBeforeUnmount(() => {
   }
 }
 
+.off {
+  visibility: hidden;
+}
+
 .toggles {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -426,6 +431,7 @@ onBeforeUnmount(() => {
 }
 
 .actions {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;

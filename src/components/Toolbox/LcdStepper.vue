@@ -114,7 +114,9 @@ function onKeydown(event) {
   margin-top: 0.25rem;
   font-size: 1.15rem;
   letter-spacing: 0.2em;
-  line-height: 1.3;
+  /* Fixed: fallback fonts (CJK, blocks) would change the line height. */
+  height: 1.3em;
+  line-height: 1.3em;
   white-space: nowrap;
   overflow: hidden;
   color: var(--color-primary);
