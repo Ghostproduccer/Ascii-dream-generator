@@ -8,14 +8,15 @@ A browser tool that turns images, videos and your webcam into ASCII art, with PN
 
 ## Scripts
 
-| Command           | What it does                        |
-| ----------------- | ----------------------------------- |
-| `npm run dev`     | Development server with hot reload  |
-| `npm run build`   | Production build into `dist/`       |
-| `npm run preview` | Serves the production build locally |
-| `npm test`        | Runs the unit tests (Vitest)        |
-| `npm run lint`    | Checks the code with ESLint         |
-| `npm run format`  | Formats the code with Prettier      |
+| Command                | What it does                             |
+| ---------------------- | ---------------------------------------- |
+| `npm run dev`          | Development server with hot reload       |
+| `npm run build`        | Production build into `dist/`            |
+| `npm run preview`      | Serves the production build locally      |
+| `npm test`             | Runs the unit tests (Vitest)             |
+| `npm run lint`         | Checks the code with ESLint              |
+| `npm run format`       | Formats the code with Prettier           |
+| `npm run format:check` | Checks formatting without changing files |
 
 ## Project structure
 
