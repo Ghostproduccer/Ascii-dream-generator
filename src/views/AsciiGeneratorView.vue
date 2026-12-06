@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { storeToRefs } from "pinia";
 import AsciiGeneratorSketch from "@/components/AsciiGeneratorSketch.vue";
 import ToolBox from "@/components/Toolbox/ToolBox.vue";
+import ExportPanel from "@/components/Export/ExportPanel.vue";
 import { useGeneratorStore } from "@/stores/generatorStore";
 
 const store = useGeneratorStore();
@@ -15,6 +16,7 @@ const {
   charSize,
   charSet,
   glitch,
+  format,
   relief,
   depth,
   motion,
@@ -44,26 +46,77 @@ const onWebcam = async () => {
   }
 };
 
-const onDownload = (format) => sketchRef.value?.download(format);
+const exportOpen = ref(false);
 
 // ---- Canvas overlay: play/pause (video file) and recording state ----
 const mediaKind = computed(() => sketchRef.value?.mediaKind ?? null);
 const recordingKind = computed(() => sketchRef.value?.recordingKind ?? null);
 const playing = computed(() => sketchRef.value?.playing ?? false);
+const aspect = computed(() => sketchRef.value?.aspect ?? 4 / 3);
 const progressPct = computed(() => Math.round((sketchRef.value?.progress ?? 0) * 100));
 const togglePlay = () => sketchRef.value?.togglePlay();
 const stopRecording = () => sketchRef.value?.stopRecording();
 
-// Desktop: Space plays / pauses a video, unless a control has the focus.
-const onKeydown = (event) => {
-  if (event.code !== "Space" || mediaKind.value !== "video") return;
-  if (event.target.closest?.("input, button, select, textarea, label, [role]")) return;
-  event.preventDefault();
-  togglePlay();
+// iPhone Safari has no element Fullscreen API: there it's a fixed layer (CSS).
+const canvasEl = ref(null);
+const fullscreen = ref(false);
+const fsElement = () => document.fullscreenElement ?? document.webkitFullscreenElement ?? null;
+
+async function toggleFullscreen() {
+  const el = canvasEl.value;
+  if (fullscreen.value) {
+    if (fsElement())
+      await (document.exitFullscreen ?? document.webkitExitFullscreen).call(document);
+    fullscreen.value = false;
+    return;
+  }
+  // Set first, so the resize the browser fires already lays out full screen.
+  fullscreen.value = true;
+  const request = el.requestFullscreen ?? el.webkitRequestFullscreen;
+  if (request) {
+    try {
+      await request.call(el);
+    } catch (e) {
+      console.warn("Fullscreen refused, using the page layer:", e);
+    }
+  }
+}
+
+const exitFullscreen = () => {
+  if (fullscreen.value) toggleFullscreen();
 };
-onMounted(() => window.addEventListener("keydown", onKeydown));
+
+const onFullscreenChange = () => {
+  if (!fsElement()) fullscreen.value = false;
+};
+
+const inControl = (event) =>
+  event.target.closest?.("input, button, select, textarea, label, [role]");
+
+// Native full screen handles Esc itself; the page layer needs it here.
+const onKeydown = (event) => {
+  if (event.code === "Escape" && fullscreen.value && !fsElement()) {
+    fullscreen.value = false;
+    return;
+  }
+  if (inControl(event) || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.code === "KeyF") {
+    event.preventDefault();
+    toggleFullscreen();
+  } else if (event.code === "Space" && mediaKind.value === "video") {
+    event.preventDefault();
+    togglePlay();
+  }
+};
+onMounted(() => {
+  window.addEventListener("keydown", onKeydown);
+  document.addEventListener("fullscreenchange", onFullscreenChange);
+  document.addEventListener("webkitfullscreenchange", onFullscreenChange);
+});
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
+  document.removeEventListener("fullscreenchange", onFullscreenChange);
+  document.removeEventListener("webkitfullscreenchange", onFullscreenChange);
   // Leaving the generator turns the camera off.
   if (store.source?.kind === "webcam") store.stopSource();
 });
@@ -105,13 +158,15 @@ function onDrop(event) {
 <template>
   <main
     class="layout"
+    :class="{ 'is-fullscreen': fullscreen }"
+    :style="{ '--ratio': aspect }"
     @dragenter="onDragEnter"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
     @drop="onDrop"
   >
     <div class="stage">
-      <div class="canvas" :class="{ dragging }">
+      <div ref="canvasEl" class="canvas" :class="{ dragging, fullscreen }">
         <AsciiGeneratorSketch
           ref="sketchRef"
           :source="source"
@@ -123,12 +178,14 @@ function onDrop(event) {
           :relief="relief"
           :depth="depth"
           :motion="motion"
+          :format="format"
+          :fullscreen="fullscreen"
           :scale="scale"
           :color="color"
           :char-size="charSize"
           :char-set="charSet"
+          @exit-fullscreen="exitFullscreen"
         />
-        <!-- Bottom-left of the canvas: play/pause, or the recording state. -->
         <div class="canvas-overlay">
           <button
             v-if="recordingKind === 'live'"
@@ -142,7 +199,7 @@ function onDrop(event) {
             <span class="rec-dot" aria-hidden="true">●</span> REC {{ progressPct }}%
           </span>
           <button
-            v-else-if="mediaKind === 'video'"
+            v-else-if="mediaKind === 'video' && !fullscreen"
             type="button"
             class="overlay-btn"
             :aria-label="playing ? 'Pause' : 'Play'"
@@ -151,12 +208,29 @@ function onDrop(event) {
             {{ playing ? "❚❚" : "▶" }}
           </button>
         </div>
+        <button
+          v-if="!fullscreen"
+          type="button"
+          class="overlay-btn fullscreen-btn"
+          aria-label="Full screen"
+          title="Full screen (F)"
+          @click="toggleFullscreen"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path
+              d="M1 5V1h4M11 1h4v4M15 11v4h-4M5 15H1v-4"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+            />
+          </svg>
+        </button>
         <div v-if="dragging" class="drop-hint" aria-hidden="true">Drop your image or video</div>
       </div>
     </div>
 
     <div class="toolbox-slot">
-      <ToolBox :recording="sketchRef?.recording ?? false" @download="onDownload">
+      <ToolBox :recording="sketchRef?.recording ?? false" @export="exportOpen = true">
         <template #actions>
           <div class="source-actions">
             <label class="custom-file-upload">
@@ -169,6 +243,15 @@ function onDrop(event) {
         </template>
       </ToolBox>
     </div>
+
+    <ExportPanel
+      :open="exportOpen"
+      :exporter="sketchRef?.exporter ?? null"
+      :format="format"
+      :motion="motion"
+      :relief="relief"
+      @close="exportOpen = false"
+    />
   </main>
 </template>
 
@@ -206,6 +289,49 @@ function onDrop(event) {
   width: min(100cqw, 100cqh * var(--ratio));
 }
 
+.canvas.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  display: block;
+  background: var(--color-canvas);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+
+.canvas.fullscreen :deep(.canvas-container),
+.canvas.fullscreen :deep(.viewport) {
+  width: 100%;
+  height: 100%;
+  border: none;
+  padding: 0;
+}
+
+.canvas.fullscreen :deep(.viewport canvas) {
+  height: 100% !important;
+  object-fit: contain;
+}
+
+/* A size container would trap the fixed full-screen layer on iPhone. */
+.layout.is-fullscreen,
+.layout.is-fullscreen .stage {
+  container-type: normal;
+}
+
+.fullscreen-btn {
+  position: absolute;
+  right: var(--overlay-inset, 0.5rem);
+  bottom: var(--overlay-inset, 0.5rem);
+  padding: 0;
+}
+
+.canvas.fullscreen .canvas-overlay {
+  --overlay-inset: calc(1rem + env(safe-area-inset-bottom));
+}
+
 /* Drag & drop target, over the canvas while a file is dragged on the page. */
 .drop-hint {
   position: absolute;
@@ -213,7 +339,7 @@ function onDrop(event) {
   display: grid;
   place-items: center;
   border: 2px dashed var(--color-primary);
-  background: rgba(0, 0, 0, 0.7);
+  background: var(--color-scrim);
   color: var(--color-primary);
   letter-spacing: 0.1em;
   pointer-events: none;
@@ -240,7 +366,7 @@ function onDrop(event) {
   font-size: 0.8rem;
   letter-spacing: inherit;
   color: var(--color-primary);
-  background: rgba(0, 0, 0, 0.6);
+  background: color-mix(in srgb, var(--color-canvas) 60%, transparent);
   border: 1px solid var(--color-muted);
   cursor: pointer;
 }
@@ -256,7 +382,7 @@ span.overlay-btn {
 }
 
 .rec-dot {
-  color: #ff2a2a;
+  color: var(--color-danger);
   animation: rec-blink 1s steps(1) infinite;
 }
 
@@ -291,9 +417,17 @@ button.custom-file-upload {
 }
 
 .source-error {
-  margin: 0;
+  /* Out of the flow, over the space above the buttons, so nothing shifts. */
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  margin: 0 0 0.25rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 0.8rem;
-  color: #ff6b6b;
+  color: var(--color-danger);
 }
 
 .custom-file-upload {
@@ -348,7 +482,8 @@ button.custom-file-upload {
     width: min(20rem, 45%);
   }
 
-  .canvas-overlay {
+  .canvas-overlay,
+  .fullscreen-btn {
     --overlay-inset: calc(0.5rem + 1px + 0.5rem);
   }
 }
@@ -395,7 +530,8 @@ button.custom-file-upload {
     );
   }
 
-  .canvas-overlay {
+  .canvas-overlay,
+  .fullscreen-btn {
     --overlay-inset: calc(0.5rem + 1px + 0.5rem);
   }
 

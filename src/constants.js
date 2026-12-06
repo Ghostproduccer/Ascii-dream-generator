@@ -5,21 +5,32 @@ export const DESKTOP_MEDIA_QUERY = "(min-width: 900px) and (min-height: 600px)";
 // a side panel. Disjoint from DESKTOP_MEDIA_QUERY (max-height vs min-height).
 export const LANDSCAPE_PHONE_MEDIA_QUERY = "(orientation: landscape) and (max-height: 599px)";
 
-// 4:3 canvas, in logical px (the unit of the character size). The image is
-// fitted inside it or stretched to fill it (the Stretch toggle). On screen,
-// CSS scales it to the space available.
+// The 4:3 base canvas, in logical px (the unit of the character size). Other
+// formats keep its area (see utils/frame.js). The image is fitted inside the
+// canvas or stretched to fill it (the Stretch toggle). On screen, CSS scales
+// it to the space available.
 export const CANVAS_WIDTH = 800;
 export const CANVAS_HEIGHT = 600;
-export const CANVAS_ASPECT = CANVAS_WIDTH / CANVAS_HEIGHT;
 // Fixed instead of the screen's devicePixelRatio, so PNG/JPG/video exports are
-// the same big size on every machine: 2400x1800.
+// the same big size on every machine: 2400x1800 at 4:3.
 export const PIXEL_DENSITY = 3;
 
-export const FONT_URL =
-  "https://cdnjs.cloudflare.com/ajax/libs/topcoat/0.8.0/font/SourceCodePro-Bold.otf";
+// Canvas shapes. ratio = width / height; null: the source's own shape.
+export const FORMATS = [
+  { name: "4:3", value: "4:3", ratio: 4 / 3 },
+  { name: "16:9", value: "16:9", ratio: 16 / 9 },
+  { name: "9:16", value: "9:16", ratio: 9 / 16 },
+  { name: "1:1", value: "1:1", ratio: 1 },
+  { name: "Source", value: "source", ratio: null },
+];
+
+export const FONT_URL = `${import.meta.env.BASE_URL}fonts/SourceCodePro-Bold.otf`;
 
 // The one accent colour, for charsets with an `accent`.
 export const ACCENT_COLOR = "#ff7a1a";
+// Mirrors --color-canvas in base.css.
+export const INK_COLOR = "#ffffff";
+export const CANVAS_COLOR = "#000000";
 
 // Glyphs are measured and ordered by ink at render time, so the order here
 // only matters for the preview: densest first.
@@ -64,6 +75,8 @@ export const DEFAULT_SETTINGS = {
   charSize: 10,
   charSet: CHARSETS[0].value,
   glitch: 0,
+  // Canvas shape (FORMATS).
+  format: FORMATS[0].value,
   // 3D relief on/off, and how deep it goes.
   relief: false,
   depth: 25,
@@ -78,7 +91,6 @@ export const DEFAULT_SETTINGS = {
 // Motion: every animation is a loop of this length; a video records one loop,
 // so it repeats seamlessly.
 export const MOTION_LOOP_SECONDS = 4;
-export const VIDEO_FPS = 60;
 // First supported wins: MP4 shares best (iOS Photos); WebM elsewhere.
 export const VIDEO_TYPES = [
   "video/mp4;codecs=avc1",
@@ -87,10 +99,13 @@ export const VIDEO_TYPES = [
   "video/webm",
 ];
 
-export const DOWNLOAD_FORMATS = [
-  { name: "PNG", value: "png" },
-  { name: "JPG", value: "jpg" },
-  { name: "SVG", value: "svg" },
-  { name: "TXT", value: "txt" },
-  { name: "Video", value: "video" },
+export const EXPORT_FORMATS = [
+  { value: "png", name: "PNG" },
+  { value: "jpg", name: "JPG" },
+  { value: "svg", name: "SVG" },
+  { value: "video", name: "Video" },
+  { value: "frames", name: "Frames" },
+  { value: "txt", name: "TXT" },
 ];
+export const EXPORT_SIZES = { hd: 1920, k4: 3840 };
+export const EXPORT_FPS = [24, 30, 60];

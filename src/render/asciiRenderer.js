@@ -114,7 +114,18 @@ export function createAsciiRenderer(canvas) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   };
 
+  const maxSize = Math.min(
+    gl.getParameter(gl.MAX_TEXTURE_SIZE),
+    gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
+    ...gl.getParameter(gl.MAX_VIEWPORT_DIMS),
+  );
+
   return {
+    maxSize: () => maxSize,
+
+    // Browsers may silently give a smaller drawing buffer than asked.
+    bufferSize: () => [gl.drawingBufferWidth, gl.drawingBufferHeight],
+
     get ready() {
       return hasImage && atlas !== null;
     },

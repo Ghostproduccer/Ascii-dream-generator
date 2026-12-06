@@ -1,24 +1,30 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
-  CANVAS_ASPECT,
+  CANVAS_COLOR,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   MOTION_LOOP_SECONDS,
   ACCENT_COLOR,
   CHARSETS,
+  FORMATS,
   PIXEL_DENSITY,
-  VIDEO_FPS,
+  EXPORT_SIZES,
   VIDEO_TYPES,
 } from "@/constants";
 import { buildSvg, computeGrid, fitRect } from "@/utils/ascii";
+import { frameSize, growFrame } from "@/utils/frame";
+import { exportName, pixelSize } from "@/utils/exportName";
+import { createZip } from "@/utils/zip";
+import { loadOutlines, OUTLINE_UNIT } from "@/render/svgOutlines";
+import { encodeMp4, videoBitrate, videoConfig } from "@/render/videoExport";
 import { dataUrlToBlob, saveFile } from "@/utils/download";
 import { usePinchZoom } from "@/composables/usePinchZoom";
 import { EMPTY_CELL, MAX_GLYPHS, createAsciiRenderer } from "@/render/asciiRenderer";
 import { SCALE_MIN } from "@/render/shaders";
 import { IDENTITY, reliefCamera } from "@/render/camera";
 import { buildGlyphAtlas, loadGlyphFont, measureGlyphs } from "@/render/glyphAtlas";
-import { computeLevels, smoothLevels, sortByCoverage } from "@/render/tone";
+import { computeLevels, keyOutBlack, smoothLevels, sortByCoverage } from "@/render/tone";
 
 const props = defineProps({
   // { kind: "image" | "video", url } | { kind: "webcam", stream, mirrored }
@@ -40,6 +46,8 @@ const props = defineProps({
   depth: { type: Number, default: 25 },
   // Animates what is on: the glitch re-rolls, the relief breathes.
   motion: { type: Boolean, default: false },
+  format: { type: String, default: "4:3" },
+  fullscreen: { type: Boolean, default: false },
 });
 
 const canvasContainer = ref(null);
@@ -50,12 +58,18 @@ const progress = ref(0); // 0..1 through a whole-video recording
 // The current source's kind, once loaded: "image" | "video" | "webcam".
 const mediaKind = ref(null);
 const playing = ref(false);
+const aspect = ref(CANVAS_WIDTH / CANVAS_HEIGHT);
 const viewport = ref(null);
-const { scale: zoom, reset: resetZoom } = usePinchZoom(viewport);
+const emit = defineEmits(["exit-fullscreen"]);
+const { scale: zoom, reset: resetZoom } = usePinchZoom(viewport, {
+  onDoubleTap: () => {
+    if (!props.fullscreen) return false;
+    emit("exit-fullscreen");
+    return true;
+  },
+});
 
-// 3D relief: lift of the brightest cells at Depth 100 (the image is 2 tall,
-// the camera RELIEF_DISTANCE ≈ 6.3 away), and how much the depth eases off at
-// the bottom of a breath. It starts untilted, framed like the flat render.
+// Relief lift at Depth 100, in image heights / 2 (camera ≈ 6.3 away).
 const DEPTH_MAX = 4.5;
 const BREATH = 0.25;
 const TILT_PER_PX = 0.006;
@@ -94,16 +108,70 @@ let loopStart = 0;
 let recordingMotion = null; // true: motion forced on while a video records
 const tilt = { yaw: 0, pitch: 0 };
 
+let frame = { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, density: PIXEL_DENSITY };
+const MAX_CANVAS_SIDE = 4096;
+let containerSize = { width: 0, height: 0 };
+let resizeObserver = null;
+
 const activeMotion = () => recordingMotion ?? props.motion;
-const grid = () => computeGrid(CANVAS_WIDTH, CANVAS_HEIGHT, props.charSize);
+const grid = () => computeGrid(frame.width, frame.height, props.charSize);
+
+function formatFrame() {
+  const format = FORMATS.find((f) => f.value === props.format) ?? FORMATS[0];
+  let ratio = format.ratio;
+  if (ratio === null && sourceMedia) {
+    const [w, h] = mediaSize(sourceMedia);
+    ratio = w && h ? w / h : null;
+  }
+  return frameSize(ratio, CANVAS_WIDTH, CANVAS_HEIGHT);
+}
+
+const capDensity = (density, { width, height }) =>
+  Math.round(Math.min(density, MAX_CANVAS_SIDE / width, MAX_CANVAS_SIDE / height) * 100) / 100;
+
+// Recordings and exports keep the canvas size they started with.
+function targetFrame() {
+  if (recording.value || exporting) return frame;
+  const base = formatFrame();
+  aspect.value = base.width / base.height;
+  const { width: cw, height: ch } = containerSize;
+  if (!props.fullscreen || !cw || !ch) return { ...base, density: capDensity(PIXEL_DENSITY, base) };
+  const grown = growFrame(base, cw / ch);
+  const screenDensity = (cw * (window.devicePixelRatio || 1)) / grown.width;
+  return { ...grown, density: capDensity(screenDensity, grown) };
+}
+
+// Redraws at once: resizing clears the canvas.
+function syncFrame() {
+  if (!canvas) return;
+  const next = targetFrame();
+  if (
+    next.width === frame.width &&
+    next.height === frame.height &&
+    next.density === frame.density
+  ) {
+    return;
+  }
+  frame = next;
+  canvas.width = Math.round(frame.width * frame.density);
+  canvas.height = Math.round(frame.height * frame.density);
+  sourceCanvas.width = frame.width;
+  sourceCanvas.height = frame.height;
+  sourceCtx.imageSmoothingQuality = "high"; // a resize resets the context
+  resetZoom();
+  atlasDirty = true;
+  paintSource();
+  drawNow();
+}
 
 function ensureAtlas(cols) {
   if (!atlasDirty || !fontFamily) return;
-  // One tile per cell, at the canvas's real pixel size, so glyphs stay crisp.
-  const tilePx = Math.ceil(canvas.width / cols);
   // Ordered by measured ink, so tones step evenly whatever the charset order.
   const { chars, coverages } = measureGlyphs(props.charSet, fontFamily);
   const sorted = sortByCoverage(chars.slice(0, MAX_GLYPHS), coverages.slice(0, MAX_GLYPHS));
+  // The tile row must fit the GPU's texture limit (big characters at 4K).
+  const naturalTile = Math.ceil(canvas.width / cols);
+  const tilePx = Math.min(naturalTile, Math.floor(renderer.maxSize() / sorted.chars.length));
   glyphChars = sorted.chars;
   const info = CHARSETS.find((c) => c.value === props.charSet) ?? {};
   dithered = !!info.dither;
@@ -111,14 +179,14 @@ function ensureAtlas(cols) {
   const { canvas: atlas, count } = buildGlyphAtlas(
     glyphChars,
     tilePx,
-    props.charSize * PIXEL_DENSITY,
+    props.charSize * frame.density * (tilePx / naturalTile),
     fontFamily,
   );
   renderer.setAtlas(atlas, count, tilePx, sorted.coverage);
   atlasDirty = false;
 }
 
-function drawNow() {
+function drawNow(phase = null) {
   if (!renderer) return;
   // Video: upload the newest frame (every frame where we can't tell).
   if (isVideo() && (frameDirty || !HAS_FRAME_CALLBACK)) {
@@ -129,9 +197,9 @@ function drawNow() {
   ensureAtlas(cols);
   if (!renderer.ready) return;
 
-  const moving = activeMotion();
+  const moving = phase !== null || activeMotion();
   const elapsed = (performance.now() - loopStart) / 1000;
-  const phase = moving ? (elapsed % MOTION_LOOP_SECONDS) / MOTION_LOOP_SECONDS : 0;
+  phase ??= moving ? (elapsed % MOTION_LOOP_SECONDS) / MOTION_LOOP_SECONDS : 0;
   // Breath: full depth at the loop's start (and when still), easing off mid-loop.
   const breath = 1 - BREATH * (0.5 - 0.5 * Math.cos(phase * Math.PI * 2));
 
@@ -152,7 +220,7 @@ function drawNow() {
     phase,
     live: moving,
     viewProj: props.relief
-      ? reliefCamera(tilt.pitch, tilt.yaw, CANVAS_ASPECT)
+      ? reliefCamera(tilt.pitch, tilt.yaw, frame.width / frame.height)
       : IDENTITY,
     depth: props.relief ? (props.depth / 100) * DEPTH_MAX * breath : 0,
   });
@@ -160,7 +228,7 @@ function drawNow() {
 
 // ---- Frame scheduling: a loop while something moves, one-off redraws otherwise ----
 function requestDraw() {
-  if (loopFrame !== null || pendingFrame !== null) return;
+  if (offline || loopFrame !== null || pendingFrame !== null) return;
   pendingFrame = requestAnimationFrame(() => {
     pendingFrame = null;
     drawNow();
@@ -173,6 +241,7 @@ function tick() {
 }
 
 function syncLoop() {
+  if (offline) return;
   const moving = activeMotion() || videoPlaying();
   if (moving && loopFrame === null) {
     loopStart = performance.now();
@@ -217,11 +286,11 @@ function paintSource() {
   if (!sourceMedia || !sourceCtx) return;
   const [w, h] = mediaSize(sourceMedia);
   if (!w || !h) return; // a video without its first frame yet
-  const rect = fitRect(w, h, CANVAS_WIDTH, CANVAS_HEIGHT, props.stretch);
-  sourceCtx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  const rect = fitRect(w, h, frame.width, frame.height, props.stretch);
+  sourceCtx.clearRect(0, 0, frame.width, frame.height);
   sourceCtx.save();
   if (mirrored) {
-    sourceCtx.translate(CANVAS_WIDTH, 0);
+    sourceCtx.translate(frame.width, 0);
     sourceCtx.scale(-1, 1);
   }
   sourceCtx.drawImage(sourceMedia, rect.x, rect.y, rect.width, rect.height);
@@ -235,7 +304,7 @@ function updateLevels() {
   statsCtx.clearRect(0, 0, STATS_W, STATS_H);
   statsCtx.drawImage(sourceCanvas, 0, 0, STATS_W, STATS_H);
   const next = computeLevels(statsCtx.getImageData(0, 0, STATS_W, STATS_H).data);
-  levels = smoothLevels(levels, next, videoPlaying() ? LEVELS_EASE : 1);
+  levels = smoothLevels(levels, next, videoPlaying() || easeLevels ? LEVELS_EASE : 1);
 }
 
 function buildSource() {
@@ -260,11 +329,14 @@ const onPlayState = () => {
   if (!recording.value) syncLoop();
 };
 
+const onVideoResize = () => syncFrame();
+
 function releaseVideo() {
   if (!isVideo()) return;
   const video = sourceMedia;
   video.removeEventListener("play", onPlayState);
   video.removeEventListener("pause", onPlayState);
+  video.removeEventListener("resize", onVideoResize);
   video.pause();
   video.removeAttribute("src");
   video.srcObject = null;
@@ -325,9 +397,11 @@ async function loadSource(src) {
     mediaKind.value = src.kind;
     seed = Math.floor(Math.random() * 2 ** 32);
     resetZoom();
+    syncFrame();
     if (isVideo()) {
       media.addEventListener("play", onPlayState);
       media.addEventListener("pause", onPlayState);
+      media.addEventListener("resize", onVideoResize);
       watchFrames(media);
       frameDirty = true;
       await media.play().catch(() => {}); // autoplay refused: the play button starts it
@@ -379,8 +453,8 @@ function currentLines() {
   const { tileW, tileH } = grid();
   return {
     lines,
-    width: CANVAS_WIDTH,
-    height: CANVAS_HEIGHT,
+    width: frame.width,
+    height: frame.height,
     charSize: props.charSize,
     accent: { chars: new Set(glyphChars.slice(accentFrom)), color: ACCENT_COLOR },
     cellStyle: (row, col) => cellStyle(row * cols + col, inks, colors),
@@ -389,48 +463,249 @@ function currentLines() {
   };
 }
 
-// Must stay synchronous: navigator.share needs the tap's user activation.
-// Draws first: the canvas can only be read in the same task as the draw.
-function buildExport(format) {
-  drawNow();
-  switch (format) {
-    case "svg":
-      return new Blob([buildSvg(currentLines())], { type: "image/svg+xml" });
-    case "txt":
-      return new Blob([currentLines().lines.join("\n")], { type: "text/plain" });
-    case "png":
-    case "jpg": {
-      const mime = format === "jpg" ? "image/jpeg" : "image/png";
-      return dataUrlToBlob(canvas.toDataURL(mime, 0.9));
+// ---- Export rendering ----
+let exporting = false;
+let offline = false;
+let easeLevels = false;
+const MAX_EXPORT_FRAMES = 1800;
+const outlineCache = new Map();
+
+const exportSize = (longSide) => pixelSize(longSide, frame.width / frame.height);
+
+function assertReady() {
+  if (!renderer?.ready) throw new Error("Nothing to export yet");
+  if (recording.value) throw new Error("Wait for the current recording to finish");
+}
+
+function withExportSize(size, fn) {
+  const saved = frame;
+  exporting = true;
+  const restore = () => {
+    frame = saved;
+    canvas.width = Math.round(frame.width * frame.density);
+    canvas.height = Math.round(frame.height * frame.density);
+    atlasDirty = true;
+    exporting = false;
+    drawNow();
+  };
+  let result;
+  try {
+    canvas.width = size.width;
+    canvas.height = size.height;
+    frame = { ...frame, density: size.width / frame.width };
+    atlasDirty = true;
+    const [bufferW, bufferH] = renderer.bufferSize();
+    if (bufferW !== size.width || bufferH !== size.height) {
+      throw new Error("This size is too big for this device: try HD");
     }
-    default:
-      return null;
+    result = fn();
+  } catch (e) {
+    restore();
+    throw e;
+  }
+  if (result instanceof Promise) return result.finally(restore);
+  restore();
+  return result;
+}
+
+function transparentCopy() {
+  const copy = document.createElement("canvas");
+  copy.width = canvas.width;
+  copy.height = canvas.height;
+  const ctx = copy.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(canvas, 0, 0);
+  const image = ctx.getImageData(0, 0, copy.width, copy.height);
+  keyOutBlack(image.data);
+  ctx.putImageData(image, 0, 0);
+  return copy;
+}
+
+// Must run in the same task as the draw (toBlob copies the pixels at once).
+const canvasPng = (transparent) =>
+  new Promise((resolve, reject) =>
+    (transparent ? transparentCopy() : canvas).toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error("PNG encoding failed"))),
+      "image/png",
+    ),
+  );
+
+// Stills stay synchronous: share sheets and the clipboard need the tap.
+function exportStill({ format, longSide, transparent }) {
+  assertReady();
+  const size = exportSize(longSide);
+  const blob = withExportSize(size, () => {
+    drawNow();
+    if (format === "jpg") return dataUrlToBlob(canvas.toDataURL("image/jpeg", 0.92));
+    return dataUrlToBlob((transparent ? transparentCopy() : canvas).toDataURL("image/png"));
+  });
+  return { blob, ...size };
+}
+
+async function prepareSvg() {
+  const key = props.charSet;
+  if (!outlineCache.has(key)) outlineCache.set(key, await loadOutlines(Array.from(key)));
+}
+
+function exportSvg({ transparent }) {
+  assertReady();
+  drawNow();
+  const svg = buildSvg({
+    ...currentLines(),
+    outlines: outlineCache.get(props.charSet) ?? new Map(),
+    unit: OUTLINE_UNIT,
+    order: glyphChars,
+    background: transparent ? null : CANVAS_COLOR,
+  });
+  return {
+    blob: new Blob([svg], { type: "image/svg+xml" }),
+    width: frame.width,
+    height: frame.height,
+  };
+}
+
+function exportTxt() {
+  assertReady();
+  drawNow();
+  const { cols, rows } = grid();
+  return { text: currentLines().lines.join("\n"), width: cols, height: rows };
+}
+
+function clipPlan(fps) {
+  if (mediaKind.value === "video" && isVideo()) {
+    return { frames: Math.max(1, Math.floor(sourceMedia.duration * fps)), video: sourceMedia };
+  }
+  return { frames: Math.round(MOTION_LOOP_SECONDS * fps), video: null };
+}
+
+async function seekTo(video, time) {
+  video.currentTime = Math.min(time, Math.max(0, video.duration - 0.001));
+  // Some browsers skip "seeked" when the time doesn't change: don't wait forever.
+  const event = await Promise.race([once(video, "seeked", "emptied"), wait(3000)]);
+  if (event?.type === "emptied" || video !== sourceMedia) {
+    throw new Error("The video changed during the export");
   }
 }
 
-function download(format) {
-  if (format === "video") return recordVideo();
-  if (!renderer?.ready) return;
-  const blob = buildExport(format);
-  if (blob) saveFile(blob, `ascii-dream.${format}`);
+async function runOffline({ longSide, fps, signal }, body) {
+  assertReady();
+  const size = exportSize(longSide);
+  const plan = clipPlan(fps);
+  if (plan.frames > MAX_EXPORT_FRAMES) {
+    throw new Error(
+      `Too long to export: up to ${Math.floor(MAX_EXPORT_FRAMES / fps)} s at ${fps} fps`,
+    );
+  }
+  const video = plan.video;
+  const resume = video && { time: video.currentTime, playing: videoPlaying() };
+
+  recording.value = true;
+  recordingKind.value = "export";
+  recordingMotion = true;
+  offline = true;
+  cancelAnimationFrame(loopFrame);
+  cancelAnimationFrame(pendingFrame);
+  loopFrame = pendingFrame = null;
+  if (video) {
+    video.pause();
+    video.loop = false;
+  }
+
+  const drawFrame = async (i) => {
+    if (signal?.aborted) throw new DOMException("Export cancelled", "AbortError");
+    const time = i / fps;
+    if (video) {
+      await seekTo(video, time);
+      easeLevels = i > 0;
+      paintSource();
+      frameDirty = false;
+    }
+    drawNow((time % MOTION_LOOP_SECONDS) / MOTION_LOOP_SECONDS);
+  };
+
+  try {
+    return await withExportSize(size, () => body({ size, plan, drawFrame }));
+  } finally {
+    easeLevels = false;
+    recordingMotion = null;
+    offline = false;
+    if (video && video === sourceMedia) {
+      video.loop = true;
+      video.currentTime = resume.time;
+      if (resume.playing) video.play().catch(() => {});
+    }
+    endRecording();
+    requestDraw();
+  }
 }
 
-// ---- Video export: the canvas recorded with MediaRecorder (no audio) ----
+async function exportFrames({ longSide, fps, transparent, onProgress, signal }) {
+  const files = [];
+  const { size, frames } = await runOffline(
+    { longSide, fps, signal },
+    async ({ size, plan, drawFrame }) => {
+      for (let i = 0; i < plan.frames; i++) {
+        await drawFrame(i);
+        const png = await canvasPng(transparent);
+        files.push({
+          name: `frame_${String(i + 1).padStart(4, "0")}.png`,
+          data: new Uint8Array(await png.arrayBuffer()),
+        });
+        onProgress?.((i + 1) / plan.frames);
+      }
+      return { size, frames: plan.frames };
+    },
+  );
+  return { blob: createZip(files), ...size, frames };
+}
+
+async function exportVideo({ longSide, fps, onProgress, signal }) {
+  assertReady();
+  const size = exportSize(longSide);
+  const config = await videoConfig(size.width, size.height, fps);
+  if (!config) return recordRealtime({ longSide, fps, onProgress, signal });
+  const blob = await runOffline({ longSide, fps, signal }, ({ plan, drawFrame }) =>
+    encodeMp4({ canvas, config, fps, frames: plan.frames, drawFrame, onProgress, signal }),
+  );
+  return { blob, ext: "mp4", ...size };
+}
+
+async function exportInfo(fps) {
+  const hd = exportSize(EXPORT_SIZES.hd);
+  const k4 = exportSize(EXPORT_SIZES.k4);
+  const maxSide = renderer?.maxSize() ?? 4096;
+  const fits4k = Math.max(k4.width, k4.height) <= maxSide;
+  const { cols, rows } = grid();
+  return {
+    ready: !!renderer?.ready,
+    mediaKind: mediaKind.value,
+    frame: { width: frame.width, height: frame.height },
+    grid: { cols, rows },
+    sizes: { hd, k4 },
+    fits4k,
+    video4k: fits4k && !!(await videoConfig(k4.width, k4.height, fps)),
+    frames: mediaKind.value === "webcam" ? 0 : clipPlan(fps).frames,
+  };
+}
+
+// ---- Real-time video (MediaRecorder): fallback and webcam ----
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Starts recording the canvas. `done` resolves to the finished file once
 // recorder.stop() is called. Null when recording isn't possible here.
-function startRecorder(kind) {
+function startRecorder(kind, fps) {
   if (recording.value || !renderer?.ready || !canvas.captureStream || !window.MediaRecorder) {
     return null;
   }
   const mimeType = VIDEO_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
   if (!mimeType) return null;
 
-  const stream = canvas.captureStream(VIDEO_FPS);
+  const stream = canvas.captureStream(fps);
   let recorder;
   try {
-    recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 10_000_000 });
+    recorder = new MediaRecorder(stream, {
+      mimeType,
+      videoBitsPerSecond: videoBitrate(canvas.width, canvas.height, fps),
+    });
   } catch (e) {
     stream.getTracks().forEach((track) => track.stop());
     console.error("Video recording error:", e);
@@ -441,8 +716,7 @@ function startRecorder(kind) {
   const type = mimeType.split(";")[0];
   const done = once(recorder, "stop").then(() => {
     stream.getTracks().forEach((track) => track.stop());
-    const ext = type === "video/mp4" ? "mp4" : "webm";
-    return { blob: new Blob(chunks, { type }), name: `ascii-dream.${ext}` };
+    return { blob: new Blob(chunks, { type }), ext: type === "video/mp4" ? "mp4" : "webm" };
   });
   recording.value = true;
   recordingKind.value = kind;
@@ -456,10 +730,28 @@ function endRecording() {
   syncLoop();
 }
 
+const NO_RECORDER = "Video export isn't supported in this browser";
+
+function recordRealtime({ longSide, fps, onProgress, signal }) {
+  const size = exportSize(longSide);
+  return withExportSize(size, async () => {
+    const file =
+      mediaKind.value === "video"
+        ? await recordWholeVideo(fps, onProgress, signal)
+        : await recordLoop(fps, onProgress, signal);
+    return { ...file, ...size };
+  });
+}
+
 // Image: one full motion loop, so the clip repeats seamlessly.
-async function recordLoop() {
-  const rec = startRecorder("loop");
-  if (!rec) return;
+async function recordLoop(fps, onProgress, signal) {
+  const rec = startRecorder("loop", fps);
+  if (!rec) throw new Error(NO_RECORDER);
+  const started = performance.now();
+  const timer = setInterval(
+    () => onProgress?.(Math.min(1, (performance.now() - started) / (MOTION_LOOP_SECONDS * 1000))),
+    100,
+  );
   try {
     // A video always moves: motion is forced on while it records.
     recordingMotion = true;
@@ -468,25 +760,32 @@ async function recordLoop() {
     cancelAnimationFrame(loopFrame);
     loopFrame = null;
     syncLoop();
-    await wait(MOTION_LOOP_SECONDS * 1000);
+    await Promise.race([
+      wait(MOTION_LOOP_SECONDS * 1000),
+      signal ? once(signal, "abort") : new Promise(() => {}),
+    ]);
     rec.recorder.stop();
     const file = await rec.done;
-    saveFile(file.blob, file.name);
-  } catch (e) {
-    console.error("Video recording error:", e);
+    if (signal?.aborted) throw new DOMException("Export cancelled", "AbortError");
+    return file;
   } finally {
+    clearInterval(timer);
+    if (rec.recorder.state !== "inactive") rec.recorder.stop();
     recordingMotion = null;
     endRecording();
   }
 }
 
 // Video file: the whole video, start to end, in real time.
-async function recordWholeVideo() {
+async function recordWholeVideo(fps, onProgress, signal) {
   const video = sourceMedia;
   const wasPlaying = videoPlaying();
-  const rec = startRecorder("file");
-  if (!rec) return;
-  const onTime = () => (progress.value = video.duration ? video.currentTime / video.duration : 0);
+  const rec = startRecorder("file", fps);
+  if (!rec) throw new Error(NO_RECORDER);
+  const onTime = () => {
+    progress.value = video.duration ? video.currentTime / video.duration : 0;
+    onProgress?.(progress.value);
+  };
   try {
     video.pause();
     video.loop = false;
@@ -499,14 +798,16 @@ async function recordWholeVideo() {
     await video.play();
     syncLoop(); // keep drawing while it plays
     // "emptied": the source was replaced mid-recording; keep what we have.
-    await once(video, "ended", "emptied");
+    await Promise.race([
+      once(video, "ended", "emptied"),
+      signal ? once(signal, "abort") : new Promise(() => {}),
+    ]);
     rec.recorder.stop();
     const file = await rec.done;
-    saveFile(file.blob, file.name);
-  } catch (e) {
-    console.error("Video recording error:", e);
-    if (rec.recorder.state !== "inactive") rec.recorder.stop();
+    if (signal?.aborted) throw new DOMException("Export cancelled", "AbortError");
+    return file;
   } finally {
+    if (rec.recorder.state !== "inactive") rec.recorder.stop();
     video.removeEventListener("timeupdate", onTime);
     video.loop = true;
     if (video === sourceMedia && wasPlaying) video.play().catch(() => {});
@@ -514,41 +815,51 @@ async function recordWholeVideo() {
   }
 }
 
-// Webcam: records until stopRecording() (or the source changes).
-function startLiveRecording() {
-  const rec = startRecorder("live");
-  if (!rec) return;
-  liveRecorder = rec;
-  rec.recorder.start();
-  syncLoop();
-  rec.done
-    .then((file) => saveFile(file.blob, file.name))
-    .catch((e) => console.error("Video recording error:", e))
-    .finally(() => {
-      liveRecorder = null;
-      endRecording();
-    });
+function startLiveRecording({ longSide, fps }) {
+  assertReady();
+  const size = exportSize(longSide);
+  return withExportSize(size, () => {
+    const rec = startRecorder("live", fps);
+    if (!rec) throw new Error(NO_RECORDER);
+    liveRecorder = rec;
+    rec.recorder.start();
+    syncLoop();
+    // The canvas size is restored once Stop saves the file.
+    return rec.done
+      .then((file) =>
+        saveFile(file.blob, exportName({ format: props.format, ...size, ext: file.ext })),
+      )
+      .catch((e) => console.error("Video recording error:", e))
+      .finally(() => {
+        liveRecorder = null;
+        endRecording();
+      });
+  });
 }
 
 function stopLiveRecording() {
   if (liveRecorder?.recorder.state === "recording") liveRecorder.recorder.stop();
 }
 
-function recordVideo() {
-  if (mediaKind.value === "webcam") return startLiveRecording();
-  if (mediaKind.value === "video") return recordWholeVideo();
-  return recordLoop();
-}
-
 defineExpose({
-  download,
   recording,
   recordingKind,
   progress,
   mediaKind,
   playing,
+  aspect,
   togglePlay,
   stopRecording: stopLiveRecording,
+  exporter: {
+    info: exportInfo,
+    still: exportStill,
+    prepareSvg,
+    svg: exportSvg,
+    txt: exportTxt,
+    frames: exportFrames,
+    video: exportVideo,
+    startLive: startLiveRecording,
+  },
 });
 
 // ---- 3D: drag to tilt (only unzoomed, one finger; pinch stays zoom) ----
@@ -585,8 +896,8 @@ onMounted(async () => {
   canvas = document.createElement("canvas");
   // Fixed internal size (so exports are identical everywhere); CSS only scales
   // how big it looks.
-  canvas.width = CANVAS_WIDTH * PIXEL_DENSITY;
-  canvas.height = CANVAS_HEIGHT * PIXEL_DENSITY;
+  canvas.width = frame.width * frame.density;
+  canvas.height = frame.height * frame.density;
   canvas.addEventListener("webglcontextlost", onContextLost);
   canvas.addEventListener("webglcontextrestored", onContextRestored);
   viewport.value.appendChild(canvas);
@@ -598,14 +909,21 @@ onMounted(async () => {
   vp.addEventListener("pointercancel", onTiltUp);
 
   sourceCanvas = document.createElement("canvas");
-  sourceCanvas.width = CANVAS_WIDTH;
-  sourceCanvas.height = CANVAS_HEIGHT;
+  sourceCanvas.width = frame.width;
+  sourceCanvas.height = frame.height;
   sourceCtx = sourceCanvas.getContext("2d");
   sourceCtx.imageSmoothingQuality = "high";
   const statsCanvas = document.createElement("canvas");
   statsCanvas.width = STATS_W;
   statsCanvas.height = STATS_H;
   statsCtx = statsCanvas.getContext("2d", { willReadFrequently: true });
+
+  resizeObserver = new ResizeObserver(([entry]) => {
+    const { width, height } = entry.contentRect;
+    containerSize = { width, height };
+    syncFrame();
+  });
+  resizeObserver.observe(canvasContainer.value);
 
   initRenderer();
   loadSource(props.source);
@@ -617,6 +935,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  resizeObserver?.disconnect();
   cancelAnimationFrame(pendingFrame);
   cancelAnimationFrame(loopFrame);
   pendingFrame = loopFrame = null;
@@ -636,6 +955,9 @@ onBeforeUnmount(() => {
 
 watch(() => props.source, loadSource);
 watch(() => props.stretch, buildSource);
+// Full screen is synced by the resize observer; this releases a held frame.
+watch(recording, syncFrame);
+watch(() => props.format, syncFrame);
 watch(
   () => props.motion,
   () => {
@@ -682,7 +1004,7 @@ watch(
 /* Mobile (base): the canvas runs edge to edge, nothing around it. */
 .canvas-container {
   width: 100%;
-  background-color: #000;
+  background-color: var(--color-canvas);
 }
 
 /* The playing source video: in the DOM so every browser decodes it, never seen. */

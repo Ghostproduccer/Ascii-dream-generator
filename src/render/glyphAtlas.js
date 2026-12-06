@@ -1,4 +1,4 @@
-import { FONT_URL } from "@/constants";
+import { FONT_URL, INK_COLOR } from "@/constants";
 
 const FAMILY = "AsciiDreamsGlyphs";
 let fontLoad = null;
@@ -58,7 +58,7 @@ export function buildGlyphAtlas(charSet, tilePx, fontPx, fontFamily) {
   canvas.width = tilePx * chars.length;
   canvas.height = tilePx;
   const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = INK_COLOR;
   ctx.font = `${fontPx}px ${fontFamily}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";

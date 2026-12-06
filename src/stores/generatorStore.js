@@ -17,6 +17,7 @@ export const useGeneratorStore = defineStore("generator", () => {
   const charSize = ref(DEFAULT_SETTINGS.charSize);
   const charSet = ref(DEFAULT_SETTINGS.charSet);
   const glitch = ref(DEFAULT_SETTINGS.glitch);
+  const format = ref(DEFAULT_SETTINGS.format);
   const relief = ref(DEFAULT_SETTINGS.relief);
   const depth = ref(DEFAULT_SETTINGS.depth);
   const motion = ref(DEFAULT_SETTINGS.motion);
@@ -68,6 +69,7 @@ export const useGeneratorStore = defineStore("generator", () => {
     charSize,
     charSet,
     glitch,
+    format,
     relief,
     depth,
     motion,

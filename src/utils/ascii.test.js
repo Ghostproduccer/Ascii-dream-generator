@@ -45,51 +45,55 @@ describe("fitRect", () => {
 });
 
 describe("buildSvg", () => {
-  const svg = buildSvg({
-    lines: ["<a", " b"],
-    width: 20,
-    height: 20,
-    charSize: 10,
-    tileW: 10,
-    tileH: 10,
+  const base = { width: 20, height: 20, charSize: 10, tileW: 10, tileH: 10 };
+  const outlines = new Map([
+    ["@", "M0 0L1 1Z"],
+    ["#", "M2 2L3 3Z"],
+  ]);
+
+  it("defines each outline once and places cells with <use>", () => {
+    const svg = buildSvg({ ...base, lines: ["@#", " @"], outlines, order: ["#", "@"] });
+    expect(svg.match(/<path /g)).toHaveLength(2);
+    expect(svg).toContain('<path id="g1" d="M0 0L1 1Z"/>');
+    expect(svg).toContain('<use xlink:href="#g1" transform="translate(5 5) scale(0.1)"/>');
+    expect(svg).toContain('<use xlink:href="#g1" transform="translate(15 15) scale(0.1)"/>');
+    expect(svg).toContain('<use xlink:href="#g0" transform="translate(15 5) scale(0.1)"/>');
+    expect(svg).toContain('viewBox="0 0 20 20"');
   });
 
-  it("escapes characters and positions them at cell centers", () => {
-    expect(svg).toContain('<text x="5.0" y="5.0">&lt;</text>');
-    expect(svg).toContain('<text x="15.0" y="5.0">a</text>');
-    expect(svg).toContain('<text x="15.0" y="15.0">b</text>');
+  it("groups cells into one layer per character, in the given order", () => {
+    const svg = buildSvg({ ...base, lines: ["@#"], outlines, order: ["#", "@"] });
+    expect(svg.indexOf('<g id="glyph-#"')).toBeLessThan(svg.indexOf('<g id="glyph-@"'));
+    expect(svg.match(/<g /g)).toHaveLength(2);
   });
 
-  it("skips spaces", () => {
-    expect(svg.match(/<text /g)).toHaveLength(3);
+  it("adds a background layer only when asked", () => {
+    expect(buildSvg({ ...base, lines: ["@"], outlines })).not.toContain("<rect");
+    expect(buildSvg({ ...base, lines: ["@"], outlines, background: "#000000" })).toContain(
+      '<rect id="background" width="20" height="20" fill="#000000"/>',
+    );
   });
 
-  it("colours accent characters", () => {
-    const accented = buildSvg({
-      lines: ["ab"],
-      width: 20,
-      height: 10,
-      charSize: 10,
-      tileW: 10,
-      tileH: 10,
-      accent: { chars: new Set(["b"]), color: "#ff7a1a" },
-    });
-    expect(accented).toContain('<text x="5.0" y="5.0">a</text>');
-    expect(accented).toContain('<text x="15.0" y="5.0" fill="#ff7a1a">b</text>');
+  it("falls back to escaped text for characters without an outline", () => {
+    const svg = buildSvg({ ...base, lines: ["<"], outlines });
+    expect(svg).toContain('<g id="glyph-&lt;" fill="#ffffff" font-family="monospace"');
+    expect(svg).toContain('<text x="5" y="5">&lt;</text>');
+    expect(svg).not.toContain("<defs>");
   });
 
-  it("applies per-cell colour and size, with the accent taking priority", () => {
-    const styled = buildSvg({
-      lines: ["ab"],
-      width: 20,
-      height: 10,
-      charSize: 10,
-      tileW: 10,
-      tileH: 10,
-      accent: { chars: new Set(["b"]), color: "#ff7a1a" },
+  it("colours accents per layer and cells by their style, with the accent first", () => {
+    const svg = buildSvg({
+      ...base,
+      lines: ["@#"],
+      outlines,
+      order: ["#", "@"],
+      accent: { chars: new Set(["#"]), color: "#ff7a1a" },
       cellStyle: () => ({ fill: "#00ff00", scale: 0.5 }),
     });
-    expect(styled).toContain('<text x="5.0" y="5.0" fill="#00ff00" font-size="5.0px">a</text>');
-    expect(styled).toContain('<text x="15.0" y="5.0" fill="#ff7a1a" font-size="5.0px">b</text>');
+    expect(svg).toContain('<g id="glyph-#" fill="#ff7a1a">');
+    expect(svg).toContain('<use xlink:href="#g0" transform="translate(15 5) scale(0.05)"/>');
+    expect(svg).toContain(
+      '<use xlink:href="#g1" transform="translate(5 5) scale(0.05)" fill="#00ff00"/>',
+    );
   });
 });

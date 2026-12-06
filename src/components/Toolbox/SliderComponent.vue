@@ -18,69 +18,131 @@ const displayValue = computed({
   get: () => (props.inverted ? mirror(model.value) : model.value),
   set: (value) => (model.value = props.inverted ? mirror(value) : value),
 });
+
+const fill = computed(() => ((displayValue.value - props.min) / (props.max - props.min)) * 100);
 </script>
 
 <template>
-  <div class="container">
-    <label :for="id">{{ label }}</label>
+  <div class="fader">
+    <div class="head">
+      <label :for="id">{{ label }}</label>
+      <output :for="id" class="value">{{ displayValue }}</output>
+    </div>
     <input
       :id="id"
       v-model.number="displayValue"
-      class="slider"
+      class="range"
       type="range"
       :min="min"
       :max="max"
+      :style="{ '--fill': `${fill}%` }"
     />
-    <div class="value">{{ displayValue }}</div>
   </div>
 </template>
 
 <style scoped>
-/* Mobile: label and value share a row to save height in the drawer. */
-.container {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  grid-template-areas:
-    "label value"
-    "input input";
-  align-items: center;
-  width: 100%;
+.fader {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
 }
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
 label {
-  grid-area: label;
+  color: var(--color-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
 }
-.slider {
-  grid-area: input;
+
+.value {
+  color: var(--color-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.range {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
   width: 100%;
-  height: 6px;
-  accent-color: var(--color-muted);
-  border-radius: 3px;
+  height: 1.25rem;
+  margin: 0;
+  padding: 0;
+  background: transparent;
   cursor: pointer;
 }
-.value {
-  grid-area: value;
-  text-align: right;
-  font-size: 0.9rem;
-  color: var(--color-primary);
+
+.range:focus-visible {
+  outline: none;
 }
 
-/* Bigger hit area for fingers; the native track stays thin. */
+.range::-webkit-slider-runnable-track {
+  height: 2px;
+  background: linear-gradient(
+    to right,
+    var(--color-primary) var(--fill),
+    var(--color-secondary) var(--fill)
+  );
+}
+
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 8px;
+  height: 14px;
+  margin-top: -6px;
+  background: var(--color-primary);
+  border: none;
+  border-radius: 0;
+}
+
+.range:focus-visible::-webkit-slider-thumb {
+  outline: 1px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.range::-moz-range-track {
+  height: 2px;
+  background: var(--color-secondary);
+}
+
+.range::-moz-range-progress {
+  height: 2px;
+  background: var(--color-primary);
+}
+
+.range::-moz-range-thumb {
+  width: 8px;
+  height: 14px;
+  background: var(--color-primary);
+  border: none;
+  border-radius: 0;
+}
+
+.range:focus-visible::-moz-range-thumb {
+  outline: 1px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 @media (pointer: coarse) {
-  .slider {
-    height: var(--tap);
-    padding-block: 0;
+  .range {
+    height: 2.5rem;
   }
-}
 
-/* Desktop: label, slider and value stacked, as before. */
-@media (min-width: 900px) and (min-height: 600px) {
-  .container {
-    grid-template-columns: 1fr;
-    grid-template-areas:
-      "label"
-      "input"
-      "value";
-    align-items: stretch;
+  .range::-webkit-slider-thumb {
+    width: 12px;
+    height: 20px;
+    margin-top: -9px;
+  }
+
+  .range::-moz-range-thumb {
+    width: 12px;
+    height: 20px;
   }
 }
 </style>

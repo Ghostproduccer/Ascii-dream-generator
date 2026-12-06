@@ -208,9 +208,9 @@ void main() {
   float tone = clamp((luma - uLevels.x) / max(uLevels.y - uLevels.x, 1e-3), 0.0, 1.0);
   tone = contrastCurve(tone, exp2((uContrast - 0.5) * 4.0));
 
-  // Ink: how much glyph the cell gets. Dark cells get the dense glyphs unless
+  // Ink: how much glyph the cell gets. Bright cells get the dense glyphs unless
   // inverted. Below the black point the cell stays empty.
-  float ink = uInvert ? tone : 1.0 - tone;
+  float ink = uInvert ? 1.0 - tone : tone;
   ink = max(0.0, (ink - uBlackPoint) / max(1.0 - uBlackPoint, 1e-3));
 
   // The glyph at or below this ink, then maybe the next one up (dithering).

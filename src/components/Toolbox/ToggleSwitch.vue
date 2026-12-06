@@ -1,24 +1,31 @@
 <script setup>
-defineProps({ label: { type: String, required: true } });
+defineProps({
+  label: { type: String, required: true },
+  latch: { type: Boolean, default: false },
+});
 const model = defineModel({ type: Boolean, default: false });
 </script>
 
 <template>
-  <label class="toggle">
-    <span class="switch">
-      <input v-model="model" type="checkbox" />
-      <span class="slider"></span>
-    </span>
+  <label class="toggle" :class="{ on: model, latch }">
+    <input v-model="model" class="input" type="checkbox" :role="latch ? undefined : 'switch'" />
     <span class="label-text">{{ label }}</span>
+    <span v-if="!latch" class="switch" aria-hidden="true"></span>
   </label>
 </template>
 
 <style scoped>
 .toggle {
+  position: relative;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 0.5rem;
+  min-height: 2.4rem;
+  padding: 0.4rem 0.7rem;
+  background: var(--color-background);
   cursor: pointer;
+  user-select: none;
 }
 
 @media (pointer: coarse) {
@@ -27,56 +34,95 @@ const model = defineModel({ type: Boolean, default: false });
   }
 }
 
-@media (min-width: 900px) and (min-height: 600px) {
-  .toggle {
-    margin-top: 1rem;
-  }
+.input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .label-text {
-  font-size: 0.9rem;
+  font-size: 0.8rem;
+  line-height: 1.2;
+  color: var(--color-muted);
+  transition: color 0.15s;
+}
+
+.on .label-text {
   color: var(--color-primary);
+}
+
+@media (hover: hover) {
+  .toggle:hover .label-text {
+    color: var(--color-primary);
+  }
 }
 
 .switch {
   position: relative;
-  display: inline-block;
-  width: 40px;
-  height: 22px;
+  flex: none;
+  width: 26px;
+  height: 14px;
+  border: 1px solid var(--color-muted);
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
 }
 
-.switch input {
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
-
-.slider {
-  position: absolute;
-  inset: 0;
-  background-color: var(--color-secondary);
-  transition: 0.4s;
-  border-radius: 22px;
-}
-
-.slider::before {
-  position: absolute;
+.switch::before {
   content: "";
-  height: 16px;
-  width: 16px;
-  left: 3px;
-  bottom: 3px;
-  background-color: var(--color-primary);
-  transition: 0.4s;
-  border-radius: 50%;
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 8px;
+  height: 8px;
+  background: var(--color-muted);
+  transition:
+    transform 0.15s,
+    background-color 0.15s;
 }
 
-input:checked + .slider::before {
-  transform: translateX(18px);
+.on .switch {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
 }
 
-input:focus-visible + .slider {
+.on .switch::before {
+  transform: translateX(12px);
+  background: var(--color-background);
+}
+
+.latch {
+  transition: background-color 0.15s;
+}
+
+.latch.on {
+  background: var(--color-primary);
+}
+
+.latch.on .label-text {
+  color: var(--color-background);
+  font-weight: bold;
+}
+
+.latch:has(.input:focus-visible) {
+  outline: 1px solid var(--color-primary);
+  outline-offset: -3px;
+}
+
+.input:focus-visible ~ .switch {
   outline: 1px solid var(--color-primary);
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .latch,
+  .switch,
+  .switch::before,
+  .label-text {
+    transition: none;
+  }
 }
 </style>
