@@ -3,8 +3,7 @@ import { FONT_URL, INK_COLOR } from "@/constants";
 const FAMILY = "AsciiDreamsGlyphs";
 let fontLoad = null;
 
-// Loads the glyph font once. Resolves to a CSS font-family list; falls back
-// to the system monospace if the font can't be fetched.
+// Resolves to a CSS font-family list, falling back to the system monospace.
 export const loadGlyphFont = () =>
   (fontLoad ??= (async () => {
     try {
@@ -18,19 +17,15 @@ export const loadGlyphFont = () =>
     }
   })());
 
-// Tile size glyphs are measured at: big enough for stable numbers, cheap.
 const MEASURE_PX = 32;
 const measured = new Map();
 
-/**
- * Ink coverage (0..1, share of the tile covered) of every char of `charSet`,
- * drawn the way the atlas draws them. Cached per charset and font.
- */
+// Ink coverage (0..1 of the tile) of every char, drawn the way the atlas draws them.
 export function measureGlyphs(charSet, fontFamily) {
   const key = `${fontFamily}|${charSet}`;
   if (measured.has(key)) return measured.get(key);
   const chars = Array.from(charSet);
-  const { canvas } = buildGlyphAtlas(charSet, MEASURE_PX, MEASURE_PX, fontFamily);
+  const canvas = buildGlyphAtlas(chars, MEASURE_PX, MEASURE_PX, fontFamily);
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const coverages = chars.map((_, i) => {
@@ -47,13 +42,8 @@ export function measureGlyphs(charSet, fontFamily) {
   return result;
 }
 
-/**
- * Draws every char of `charSet` (a string or an array of chars) once, white on transparent, centred in a row
- * of square tiles. `fontPx` relative to `tilePx` matches how the chars sat in
- * their cells before (font size = cell size).
- */
-export function buildGlyphAtlas(charSet, tilePx, fontPx, fontFamily) {
-  const chars = Array.isArray(charSet) ? charSet : Array.from(charSet);
+// A row of square tiles, one centred white char each, on transparent.
+export function buildGlyphAtlas(chars, tilePx, fontPx, fontFamily) {
   const canvas = document.createElement("canvas");
   canvas.width = tilePx * chars.length;
   canvas.height = tilePx;
@@ -63,5 +53,5 @@ export function buildGlyphAtlas(charSet, tilePx, fontPx, fontFamily) {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   chars.forEach((char, i) => ctx.fillText(char, i * tilePx + tilePx / 2, tilePx / 2));
-  return { canvas, count: chars.length };
+  return canvas;
 }

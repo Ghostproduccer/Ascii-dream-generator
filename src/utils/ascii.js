@@ -1,4 +1,6 @@
 import { INK_COLOR } from "@/constants";
+import { EMPTY_CELL } from "@/render/asciiRenderer";
+import { SCALE_MIN } from "@/render/shaders";
 
 const XML_ENTITIES = {
   "<": "&lt;",
@@ -16,8 +18,7 @@ export const computeGrid = (width, height, charSize) => {
   return { cols, rows, tileW: width / cols, tileH: height / rows };
 };
 
-// Where a w x h source goes in a W x H area: stretched over all of it, or
-// fitted whole (as big as possible, undistorted) and centred.
+// Stretched over the whole W x H area, or fitted whole and centred.
 export const fitRect = (w, h, W, H, stretch) => {
   if (stretch || !w || !h) return { x: 0, y: 0, width: W, height: H };
   const scale = Math.min(W / w, H / h);
@@ -26,10 +27,38 @@ export const fitRect = (w, h, W, H, stretch) => {
   return { x: (W - width) / 2, y: (H - height) / 2, width, height };
 };
 
+const hex = (v) => Math.round(v).toString(16).padStart(2, "0");
+
+// Text lines and per-cell SVG style from the renderer's readCells(), matching
+// how the glyph shaders size and colour each cell.
+export function cellsToGrid({ cols, rows, indices, inks, colors }, glyphs, { scale, color }) {
+  const lines = [];
+  for (let row = 0; row < rows; row++) {
+    let line = "";
+    for (let col = 0; col < cols; col++) {
+      const index = indices[row * cols + col];
+      line += index === EMPTY_CELL ? " " : (glyphs[index] ?? " ");
+    }
+    lines.push(line);
+  }
+  const cellStyle = (row, col) => {
+    const i = row * cols + col;
+    const style = {};
+    if (scale) style.scale = SCALE_MIN + (1 - SCALE_MIN) * Math.sqrt(inks[i] / 255);
+    if (color) {
+      const rgb = colors.subarray(i * 3, i * 3 + 3);
+      const peak = Math.max(...rgb);
+      if (peak > 0) style.fill = `#${Array.from(rgb, (v) => hex((v / peak) * 255)).join("")}`;
+    }
+    return style;
+  };
+  return { lines, cellStyle };
+}
+
 const num = (v) => String(Math.round(v * 100) / 100);
 
-// outlines: Map char -> path data centred on (0, 0) at font size `unit`;
-// characters without one (not in the font) fall back to <text>.
+// outlines: char -> path data centred on (0, 0) at font size `unit`; chars
+// without one (not in the font) fall back to <text>.
 export const buildSvg = ({
   lines,
   width,
@@ -44,6 +73,12 @@ export const buildSvg = ({
   accent,
   cellStyle,
 }) => {
+  const ids = new Map(order.map((char, i) => [char, `g${i}`]));
+  const glyphId = (char) => {
+    if (!ids.has(char)) ids.set(char, `u${char.codePointAt(0).toString(16)}`);
+    return ids.get(char);
+  };
+
   const cells = new Map();
   lines.forEach((line, row) => {
     Array.from(line).forEach((char, col) => {
@@ -51,27 +86,27 @@ export const buildSvg = ({
       const x = num(col * tileW + tileW / 2);
       const y = num(row * tileH + tileH / 2);
       const style = cellStyle?.(row, col) ?? {};
-      const accented = accent?.chars.has(char);
-      const fill = !accented && style.fill ? ` fill="${style.fill}"` : "";
+      const fill = !accent?.chars.has(char) && style.fill ? ` fill="${style.fill}"` : "";
       const scale = style.scale !== undefined && style.scale < 1 ? style.scale : 1;
       if (!cells.has(char)) cells.set(char, []);
       cells
         .get(char)
         .push(
           outlines.has(char)
-            ? `<use xlink:href="#${glyphId(char, order)}" transform="translate(${x} ${y}) scale(${num((charSize / unit) * scale)})"${fill}/>`
+            ? `<use xlink:href="#${glyphId(char)}" transform="translate(${x} ${y}) scale(${num((charSize / unit) * scale)})"${fill}/>`
             : `<text x="${x}" y="${y}"${fill}${scale < 1 ? ` font-size="${num(charSize * scale)}"` : ""}>${escapeXML(char)}</text>`,
         );
     });
   });
 
+  const ordered = new Set(order);
   const chars = [
     ...order.filter((c) => cells.has(c)),
-    ...[...cells.keys()].filter((c) => !order.includes(c)),
+    ...[...cells.keys()].filter((c) => !ordered.has(c)),
   ];
   const defs = chars
     .filter((char) => outlines.has(char))
-    .map((char) => `<path id="${glyphId(char, order)}" d="${outlines.get(char)}"/>`);
+    .map((char) => `<path id="${glyphId(char)}" d="${outlines.get(char)}"/>`);
 
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
@@ -93,9 +128,4 @@ export const buildSvg = ({
   });
   parts.push("</svg>");
   return parts.join("\n");
-};
-
-const glyphId = (char, order) => {
-  const i = order.indexOf(char);
-  return i >= 0 ? `g${i}` : `u${char.codePointAt(0).toString(16)}`;
 };

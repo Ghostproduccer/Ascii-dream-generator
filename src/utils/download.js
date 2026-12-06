@@ -1,17 +1,13 @@
-export const downloadUrl = (href, filename) => {
-  const a = document.createElement("a");
-  a.href = href;
-  a.download = filename;
-  a.click();
-};
-
-// Some browsers (Firefox, Safari) read the blob after click() returns, so
-// revoking immediately can cancel the download. 40s is the delay FileSaver.js uses.
+// Firefox and Safari read the blob after click() returns; revoking at once can
+// cancel the download. 40s is the delay FileSaver.js uses.
 const REVOKE_DELAY_MS = 40_000;
 
-export const downloadBlob = (blob, filename) => {
+const downloadBlob = (blob, filename) => {
   const url = URL.createObjectURL(blob);
-  downloadUrl(url, filename);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
   setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
 };
 

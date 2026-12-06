@@ -1,6 +1,6 @@
 <script setup>
 import { computed, reactive, ref, watch } from "vue";
-import { EXPORT_FORMATS, EXPORT_FPS } from "@/constants";
+import { EXPORT_FORMATS, EXPORT_FPS, EXPORT_SIZES } from "@/constants";
 import { exportName } from "@/utils/exportName";
 import { saveFile } from "@/utils/download";
 import SegmentedControl from "@/components/Toolbox/SegmentedControl.vue";
@@ -36,8 +36,12 @@ const flash = (text) => {
   statusTimer = setTimeout(() => (status.value = ""), 2500);
 };
 
+let infoToken = 0;
 const refreshInfo = async () => {
-  if (props.exporter) info.value = await props.exporter.info(Number(fps.value));
+  if (!props.exporter) return;
+  const token = ++infoToken;
+  const next = await props.exporter.info(Number(fps.value));
+  if (token === infoToken) info.value = next;
 };
 
 watch(
@@ -57,13 +61,14 @@ watch(
 watch(fps, refreshInfo);
 
 const isWebcam = computed(() => info.value?.mediaKind === "webcam");
+const formatOf = (value) => EXPORT_FORMATS.find((f) => f.value === value);
+const current = computed(() => formatOf(kind.value));
 
-const blockedReason = (value) => {
+const blockedReason = ({ value, motion }) => {
   if (!info.value?.ready) return "Load an image or video";
   if (value === "svg" && props.relief) return "Turn off 3D to export SVG";
   if (value === "frames" && isWebcam.value) return "Not available for the webcam";
-  const motionKind = value === "video" || value === "frames";
-  if (motionKind && info.value.mediaKind === "image" && !props.motion) {
+  if (motion && info.value.mediaKind === "image" && !props.motion) {
     return "Turn on FX Motion to export motion";
   }
   return "";
@@ -73,10 +78,10 @@ const tiles = computed(() =>
   EXPORT_FORMATS.map((f) => ({
     ...f,
     name: f.value === "video" && isWebcam.value ? "Record" : f.name,
-    reason: blockedReason(f.value),
+    reason: blockedReason(f),
   })),
 );
-const blocked = computed(() => blockedReason(kind.value));
+const blocked = computed(() => blockedReason(current.value));
 
 const has4k = computed(() =>
   kind.value === "video" ? !!info.value?.video4k : !!info.value?.fits4k,
@@ -89,9 +94,9 @@ const FPS_OPTIONS = EXPORT_FPS.map((n) => ({ name: `${n} fps`, value: String(n) 
 
 const showSize = computed(() => kind.value in size);
 const showTransparent = computed(() => kind.value in transparentFor);
-const showFps = computed(() => kind.value === "video" || kind.value === "frames");
+const showFps = computed(() => !!current.value.motion);
 
-// Options that don't apply keep their space (hidden), so the panel never resizes.
+// Options that don't apply stay in place, hidden, so the panel never resizes.
 const sizeModel = computed({
   get: () => size[kind.value] ?? "",
   set: (value) => kind.value in size && (size[kind.value] = value),
@@ -106,8 +111,6 @@ const sizeKey = computed(() =>
 );
 const pixels = computed(() => info.value?.sizes[sizeKey.value] ?? { width: 0, height: 0 });
 
-const EXT = { png: "png", jpg: "jpg", svg: "svg", video: "mp4", frames: "zip", txt: "txt" };
-
 const named = computed(() => {
   if (!info.value) return { width: 0, height: 0 };
   if (kind.value === "svg") return info.value.frame;
@@ -115,7 +118,7 @@ const named = computed(() => {
   return pixels.value;
 });
 const fileName = computed(() =>
-  exportName({ format: props.format, ...named.value, ext: EXT[kind.value] }),
+  exportName({ format: props.format, ...named.value, ext: current.value.ext }),
 );
 
 const summary = computed(() => {
@@ -142,7 +145,7 @@ const exportLabel = computed(() =>
   kind.value === "video" && isWebcam.value ? "Record" : "Export",
 );
 
-const longSide = () => (sizeKey.value === "k4" ? 3840 : 1920);
+const longSide = () => EXPORT_SIZES[sizeKey.value];
 
 const fail = (e) => {
   if (e?.name === "AbortError") return flash("Cancelled");
@@ -177,7 +180,7 @@ async function onExport() {
       emit("close");
       return;
     }
-    if (kind.value !== "video" && kind.value !== "frames") {
+    if (!current.value.motion) {
       saveFile(buildStill(), name);
       flash("Saved");
       return;
@@ -447,10 +450,6 @@ const onDialogClick = (event) => {
   gap: 0.75rem;
 }
 
-.off {
-  visibility: hidden;
-}
-
 .switch-box {
   border: 1px solid var(--color-secondary);
 }
@@ -499,11 +498,6 @@ const onDialogClick = (event) => {
   .actions .rack-btn {
     min-height: var(--tap);
   }
-}
-
-.rack-btn:disabled {
-  opacity: 0.35;
-  cursor: default;
 }
 
 .rack-btn.primary {

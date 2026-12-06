@@ -1,24 +1,20 @@
 :root {
-  /* Colors */
   --color-background: #0a0a0a;
   --color-secondary: #505050;
   --color-primary: #e2e2e2;
   --color-muted: #b0b0b0;
-  /* The one accent (ACCENT_COLOR in constants.js). */
+  /* ACCENT_COLOR in constants.js. */
   --color-accent: #ff7a1a;
   /* CANVAS_COLOR in constants.js. */
   --color-canvas: #000000;
   --color-danger: #ff4d4d;
   --color-scrim: color-mix(in srgb, var(--color-background) 75%, transparent);
 
-  /* Typography */
   --font-base: "JetBrains Mono", "Courier", monospace;
   --font-size-base: 15px;
 
-  /* Minimum touch target size */
   --tap: 2.75rem;
 
-  /* Margin around the generator page on desktop. */
   --generator-margin: 5rem;
 }
 
@@ -58,7 +54,6 @@ textarea {
   padding: 0.5rem;
 }
 
-/* No grey tap flash, no double-tap-zoom delay. */
 button,
 label,
 a {
@@ -66,8 +61,7 @@ a {
   touch-action: manipulation;
 }
 
-/* Scrollbars: a thin square bar, dark until hovered. Firefox / modern Chrome
-   use the standard properties; Safari the -webkit- ones. */
+/* Standard properties for Firefox and Chrome, -webkit- ones for Safari. */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--color-secondary) transparent;
@@ -116,7 +110,6 @@ h6 {
   font-weight: bold;
 }
 
-/* Outlined square button (charset stepper); inverts while pressed. */
 .rack-btn {
   display: inline-flex;
   align-items: center;
@@ -149,4 +142,23 @@ h6 {
   .rack-btn {
     min-height: var(--tap);
   }
+}
+
+.rack-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* Hidden but keeps its space, so layouts never jump. */
+.off {
+  visibility: hidden;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

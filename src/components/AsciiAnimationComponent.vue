@@ -4,7 +4,7 @@ import { useTicker } from "@/composables/useTicker";
 
 const props = defineProps({
   frames: { type: Array, required: true },
-  interval: { type: Number, default: 200 }, // ms
+  interval: { type: Number, default: 200 },
 });
 
 const tick = useTicker(() => props.interval);
@@ -18,21 +18,18 @@ const currentFrame = computed(() => props.frames[tick.value % props.frames.lengt
 </template>
 
 <style scoped>
-pre {
-  font-family: monospace;
-  white-space: pre;
-  line-height: 1.1;
-  /* Keeps the 21-char frames inside very narrow screens. */
-  font-size: clamp(12px, 4vw, var(--font-size-base));
-}
 .ascii-container {
-  font-family: monospace;
-  white-space: pre;
   display: flex;
-  align-content: center;
+  align-items: center;
   justify-content: center;
   width: 100%;
   height: 100%;
   overflow: hidden;
+}
+
+pre {
+  font-family: monospace;
+  line-height: 1.1;
+  font-size: clamp(12px, 4vw, var(--font-size-base));
 }
 </style>

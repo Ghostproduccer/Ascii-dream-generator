@@ -1,5 +1,6 @@
 <script setup>
 import { useId } from "vue";
+import { ARROW_STEP } from "@/constants";
 
 defineProps({
   options: { type: Array, required: true },
@@ -11,12 +12,12 @@ const model = defineModel({ type: String, required: true });
 const id = useId();
 
 function onKeydown(event, options, index) {
-  const keys = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
-  if (!(event.key in keys)) return;
+  const delta = ARROW_STEP[event.key];
+  if (!delta) return;
   event.preventDefault();
   let next = index;
   for (let step = 0; step < options.length; step++) {
-    next = (next + keys[event.key] + options.length) % options.length;
+    next = (next + delta + options.length) % options.length;
     if (!options[next].disabled) break;
   }
   model.value = options[next].value;
@@ -60,15 +61,6 @@ function onKeydown(event, options, index) {
   color: var(--color-muted);
   text-transform: uppercase;
   letter-spacing: 0.12em;
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 
 .row {

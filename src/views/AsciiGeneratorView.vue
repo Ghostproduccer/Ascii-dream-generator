@@ -7,26 +7,10 @@ import ExportPanel from "@/components/Export/ExportPanel.vue";
 import { useGeneratorStore } from "@/stores/generatorStore";
 
 const store = useGeneratorStore();
-const {
-  source,
-  contrast,
-  blackPoint,
-  invert,
-  stretch,
-  charSize,
-  charSet,
-  glitch,
-  format,
-  relief,
-  depth,
-  motion,
-  scale,
-  color,
-} = storeToRefs(store);
+const { source, settings } = storeToRefs(store);
 const sketchRef = ref(null);
 const sourceError = ref("");
 
-// Image or video; anything else is ignored.
 const useFile = (file) => {
   if (file && store.setFile(file)) sourceError.value = "";
 };
@@ -48,7 +32,6 @@ const onWebcam = async () => {
 
 const exportOpen = ref(false);
 
-// ---- Canvas overlay: play/pause (video file) and recording state ----
 const mediaKind = computed(() => sketchRef.value?.mediaKind ?? null);
 const recordingKind = computed(() => sketchRef.value?.recordingKind ?? null);
 const playing = computed(() => sketchRef.value?.playing ?? false);
@@ -117,11 +100,9 @@ onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
   document.removeEventListener("fullscreenchange", onFullscreenChange);
   document.removeEventListener("webkitfullscreenchange", onFullscreenChange);
-  // Leaving the generator turns the camera off.
   if (store.source?.kind === "webcam") store.stopSource();
 });
 
-// ---- Drag & drop an image or video anywhere on the page ----
 const dragging = ref(false);
 // dragenter/dragleave also fire for every child crossed, so count the depth.
 let dragDepth = 0;
@@ -136,7 +117,7 @@ function onDragEnter(event) {
 
 function onDragOver(event) {
   if (!hasFiles(event)) return;
-  event.preventDefault(); // allows the drop (and stops the browser opening the file)
+  event.preventDefault(); // allows the drop instead of the browser opening the file
   event.dataTransfer.dropEffect = "copy";
 }
 
@@ -169,21 +150,9 @@ function onDrop(event) {
       <div ref="canvasEl" class="canvas" :class="{ dragging, fullscreen }">
         <AsciiGeneratorSketch
           ref="sketchRef"
+          v-bind="settings"
           :source="source"
-          :contrast="contrast"
-          :black-point="blackPoint"
-          :invert="invert"
-          :stretch="stretch"
-          :glitch="glitch"
-          :relief="relief"
-          :depth="depth"
-          :motion="motion"
-          :format="format"
           :fullscreen="fullscreen"
-          :scale="scale"
-          :color="color"
-          :char-size="charSize"
-          :char-set="charSet"
           @exit-fullscreen="exitFullscreen"
         />
         <div class="canvas-overlay">
@@ -247,22 +216,18 @@ function onDrop(event) {
     <ExportPanel
       :open="exportOpen"
       :exporter="sketchRef?.exporter ?? null"
-      :format="format"
-      :motion="motion"
-      :relief="relief"
+      :format="settings.format"
+      :motion="settings.motion"
+      :relief="settings.relief"
       @close="exportOpen = false"
     />
   </main>
 </template>
 
 <style scoped>
-/* ---------- Mobile (base): full-screen shell, canvas above a drawer ---------- */
 .layout {
-  /* The canvas's ratio, and the frame (padding + border) the side-panel
-     layouts draw around it. */
   --ratio: calc(4 / 3);
   --frame: calc(1rem + 2px);
-
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -271,19 +236,15 @@ function onDrop(event) {
   overscroll-behavior: none;
 }
 
-/* Takes all the height left; the canvas fits inside it at 4:3. When the
-   drawer opens, this shrinks and the canvas scales down instead of being covered. */
 .stage {
   flex: 1;
   min-height: 0;
   container-type: size;
   display: grid;
   place-items: center;
-  /* Clear of the notch / status bar; the drawer handles the bottom inset. */
   padding-top: env(safe-area-inset-top);
 }
 
-/* Edge to edge: as big as the stage allows at 4:3 (full width on a phone). */
 .canvas {
   position: relative;
   width: min(100cqw, 100cqh * var(--ratio));
@@ -332,7 +293,6 @@ function onDrop(event) {
   --overlay-inset: calc(1rem + env(safe-area-inset-bottom));
 }
 
-/* Drag & drop target, over the canvas while a file is dragged on the page. */
 .drop-hint {
   position: absolute;
   inset: 0;
@@ -345,7 +305,6 @@ function onDrop(event) {
   pointer-events: none;
 }
 
-/* Play/pause and REC, inside the canvas's bottom-left corner (and its frame). */
 .canvas-overlay {
   --overlay-inset: 0.5rem;
   position: absolute;
@@ -402,7 +361,6 @@ span.overlay-btn {
   flex: none;
 }
 
-/* New file + Webcam, side by side. */
 .source-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -417,7 +375,6 @@ button.custom-file-upload {
 }
 
 .source-error {
-  /* Out of the flow, over the space above the buttons, so nothing shifts. */
   position: absolute;
   bottom: 100%;
   left: 0;
@@ -464,13 +421,11 @@ button.custom-file-upload {
   overflow: hidden;
 }
 
-/* ---------- Landscape phone: canvas left, controls panel right ---------- */
 @media (orientation: landscape) and (max-height: 599px) {
   .layout {
     flex-direction: row;
   }
 
-  /* The largest framed 4:3 canvas that fits, with a little breathing room. */
   .canvas {
     width: max(
       0px,
@@ -488,20 +443,15 @@ button.custom-file-upload {
   }
 }
 
-/* ---------- Desktop: canvas + toolbox, centred and aligned as one group ---------- */
 @media (min-width: 900px) and (min-height: 600px) {
   .layout {
     --toolbox-w: 20rem;
     --columns-gap: 2rem;
-    /* #app shrinks its child to fit, so the layout claims the full width; it
-       is the container the canvas measures its free width against.
-       #app provides the margin around the page (--generator-margin). */
+    /* #app shrinks its child to fit; the canvas measures its free width against this. */
     width: 100%;
     container-type: inline-size;
     flex-direction: row;
     justify-content: center;
-    /* Both columns share their top and bottom edges: the toolbox stretches
-       to the canvas's height (see .toolbox-slot). */
     align-items: stretch;
     gap: var(--columns-gap);
     padding: 0;
@@ -510,7 +460,6 @@ button.custom-file-upload {
     overscroll-behavior: auto;
   }
 
-  /* Hugs the canvas, so the group (canvas + toolbox) is what gets centred. */
   .stage {
     flex: none;
     container-type: normal;
@@ -518,8 +467,6 @@ button.custom-file-upload {
     padding-top: 0;
   }
 
-  /* The largest framed 4:3 canvas that fits beside the toolbox and within
-     one window height. */
   .canvas {
     width: max(
       0px,
@@ -535,7 +482,6 @@ button.custom-file-upload {
     --overlay-inset: calc(0.5rem + 1px + 0.5rem);
   }
 
-  /* Matches the Download menu below it. */
   .custom-file-upload {
     justify-content: flex-start;
     min-height: 0;

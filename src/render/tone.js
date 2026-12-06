@@ -1,20 +1,13 @@
-// Tone helpers shared by the CPU side of the renderer. Pure, so they're tested.
+const LINEAR = Float64Array.from({ length: 256 }, (_, v) => (v / 255) ** 2.2);
 
-// Perceptual luma 0..1 of an sRGB colour (0..255 channels): Rec.709 weights on
-// linear light, back to gamma space. SUBCELL_FS computes the same thing.
-export const luma = (r, g, b) => {
-  const y = 0.2126 * (r / 255) ** 2.2 + 0.7152 * (g / 255) ** 2.2 + 0.0722 * (b / 255) ** 2.2;
-  return y ** (1 / 2.2);
-};
+// Rec.709 weights on linear light, back to gamma space. CELLS_FS computes the same.
+export const luma = (r, g, b) =>
+  (0.2126 * LINEAR[r] + 0.7152 * LINEAR[g] + 0.0722 * LINEAR[b]) ** (1 / 2.2);
 
-// Narrowest tone range auto-levels will stretch to full, so a flat image
-// doesn't turn its noise into full-contrast speckle.
+// Narrowest range auto-levels will stretch, so a flat image's noise doesn't become speckle.
 const MIN_SPAN = 0.15;
 
-/**
- * Auto-levels: the 2nd and 98th percentile luma of an RGBA buffer, ignoring
- * transparent pixels (the bands around a fitted image). { lo, hi } in 0..1.
- */
+// Low/high percentile luma (0..1) of an RGBA buffer, ignoring transparent pixels.
 export function computeLevels(rgba, lowPct = 0.02, highPct = 0.98) {
   const hist = new Uint32Array(256);
   let total = 0;
@@ -45,8 +38,8 @@ export function computeLevels(rgba, lowPct = 0.02, highPct = 0.98) {
   return { lo, hi };
 }
 
-// Glyphs are light added onto black, so the brightest channel is exactly the
-// pixel's opacity: the result composited over black is the original.
+// Glyphs are light added onto black, so the brightest channel is the pixel's
+// opacity: composited over black, the result is the original.
 export function keyOutBlack(rgba) {
   for (let i = 0; i < rgba.length; i += 4) {
     const alpha = Math.max(rgba[i], rgba[i + 1], rgba[i + 2]);
@@ -61,17 +54,12 @@ export function keyOutBlack(rgba) {
   return rgba;
 }
 
-// Eases levels toward the newest frame's, so video doesn't pump. k = 1 jumps.
 export const smoothLevels = (prev, next, k) =>
   prev
     ? { lo: prev.lo + (next.lo - prev.lo) * k, hi: prev.hi + (next.hi - prev.hi) * k }
     : { ...next };
 
-/**
- * Orders glyphs from least to most ink and rescales their coverage to 0..1,
- * so the charset spans the whole tone range in steps that match the font.
- * Equal coverages keep their charset order.
- */
+// Least to most ink, coverage rescaled to 0..1; ties keep their charset order.
 export function sortByCoverage(chars, coverages) {
   const order = chars.map((_, i) => i).sort((a, b) => coverages[a] - coverages[b] || a - b);
   const min = coverages[order[0]] ?? 0;

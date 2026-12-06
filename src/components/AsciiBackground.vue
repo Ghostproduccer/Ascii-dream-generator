@@ -2,14 +2,13 @@
 import { computed } from "vue";
 import { useTicker } from "@/composables/useTicker";
 
-// Every symbol is a single UTF-16 unit, so string indexing is safe.
+// Single UTF-16 units only, so string indexing is safe.
 const SYMBOLS = "▚▦▂┐▗▣▄▌┤▅▇└░┬▧▁┘▖▞│▢▤▓▝▨┴□▀┼■─▐├┌▃═▩▘";
 const SYMBOL_COUNT = 80;
 const FRAME_INTERVAL = 100;
 
 const random = (min, max) => min + Math.random() * (max - min);
 
-// Generated once, outside the template, so re-renders never reshuffle them.
 const symbolStyles = Array.from({ length: SYMBOL_COUNT }, () => ({
   top: `${random(0, 100)}vh`,
   left: `${random(0, 100)}vw`,
@@ -34,27 +33,23 @@ const currentSymbol = computed(() => SYMBOLS[tick.value % SYMBOLS.length]);
 <style scoped>
 .ascii-background {
   position: fixed;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0;
   pointer-events: none;
   z-index: -1;
   overflow: hidden;
+  contain: strict;
 }
 
 .symbol {
   position: absolute;
   font-family: monospace;
   line-height: 1.1;
-  animation-name: float;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
+  animation: float linear infinite;
 }
 
 @keyframes float {
   0% {
-    transform: translateY(0) rotate(0deg);
+    transform: translateY(0);
     opacity: 0;
   }
   10% {
@@ -63,6 +58,12 @@ const currentSymbol = computed(() => SYMBOLS[tick.value % SYMBOLS.length]);
   100% {
     transform: translateY(-50vh);
     opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .symbol {
+    animation: none;
   }
 }
 </style>

@@ -9,27 +9,20 @@ const TAP_SLOP = 8; // px a finger may move and still count as a tap
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
-/**
- * Pinch / double-tap / ctrl+wheel zoom and drag-to-pan for the first child
- * of `viewport` (found lazily, since the canvas is created after mount).
- *
- * The offset is kept as a fraction of the viewport size, so the zoomed view
- * stays put when the viewport is resized (e.g. while the drawer moves).
- *
- * `onDoubleTap()`, if given, sees each double tap / double click first; when
- * it returns true it has handled it and the zoom stays as it is.
- */
+// Pinch, double-tap and ctrl+wheel zoom, and drag-to-pan, for the first child
+// of `viewport`. `onDoubleTap()` sees each double tap first; returning true
+// means it handled it.
 export function usePinchZoom(viewport, { onDoubleTap } = {}) {
   const scale = ref(1);
-  // Translation in viewport widths/heights; range [1 - scale, 0].
+  // In viewport fractions, so the view stays put when the viewport resizes.
   let tx = 0;
   let ty = 0;
 
   const pointers = new Map();
-  let pinch = null; // { distance, scale, anchorX, anchorY }
-  let pan = null; // { x, y, tx, ty }
-  let lastTap = null; // { time, x, y }
-  let downAt = null; // { x, y } of the current single-finger press
+  let pinch = null;
+  let pan = null;
+  let lastTap = null;
+  let downAt = null;
 
   const target = () => viewport.value?.firstElementChild ?? null;
   const size = () => viewport.value.getBoundingClientRect();

@@ -1,6 +1,5 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { storeToRefs } from "pinia";
 import {
   BLACK_POINT_RANGE,
   CHAR_SIZE_RANGE,
@@ -18,36 +17,21 @@ import ToggleSwitch from "./ToggleSwitch.vue";
 import SliderComponent from "./SliderComponent.vue";
 import SegmentedControl from "./SegmentedControl.vue";
 
-// Movement (px) before a press on the drawer bar becomes a drag instead of a tap.
-const DRAG_SLOP = 6;
-// Release speed (px/ms) that decides the direction regardless of position.
-const FLING_VELOCITY = 0.4;
-const SETTLE_MS = 300;
-
 defineProps({
-  // A video is being recorded: the save menus say so.
   recording: { type: Boolean, default: false },
 });
-
 const emit = defineEmits(["export"]);
 
-const {
-  contrast,
-  blackPoint,
-  invert,
-  stretch,
-  charSize,
-  charSet,
-  glitch,
-  format,
-  relief,
-  depth,
-  motion,
-  scale,
-  color,
-} = storeToRefs(useGeneratorStore());
+// px before a press on the drawer bar becomes a drag.
+const DRAG_SLOP = 6;
+// px/ms on release that decides the direction regardless of position.
+const FLING_VELOCITY = 0.4;
+const SETTLE_MS = 300;
+const SCROLLBAR_LINGER_MS = 900;
 
-// Portrait phones: a bottom drawer. Desktop and landscape phones: an always-open panel.
+const { settings } = useGeneratorStore();
+
+// Portrait phones get a bottom drawer; desktop and landscape phones an open panel.
 const open = ref(false);
 const isPanel = ref(false);
 let panelQuery = null;
@@ -59,10 +43,8 @@ onMounted(() => {
   panelQuery.addEventListener("change", syncPanel);
 });
 
-// Closed drawer: keep its controls out of the tab order and accessibility tree.
 const bodyHidden = computed(() => !open.value && !isPanel.value);
 
-// ---- Drawer drag: the sheet follows the finger, then settles open or closed ----
 const body = ref(null);
 let drag = null;
 let swiped = false;
@@ -70,7 +52,6 @@ let settleTimer = null;
 
 // The cap lives in CSS (--drawer-max); the probe element resolves it to px.
 const maxProbe = ref(null);
-// Always the full cap, so the open drawer reaches the canvas's bottom edge.
 const openHeight = () => maxProbe.value.offsetHeight;
 
 // Inline styles override the CSS 0fr/1fr animation while dragging and settling.
@@ -84,11 +65,10 @@ const setBodyStyle = (height, transition) => {
 const clearBodyStyle = () => {
   const style = body.value?.style;
   if (!style) return;
-  // Drop the inline height without the CSS row transition kicking in.
   style.transition = "none";
   style.gridTemplateRows = "";
   style.height = "";
-  void body.value.offsetHeight;
+  void body.value.offsetHeight; // commits the change without the CSS transition
   style.transition = "";
 };
 
@@ -100,7 +80,7 @@ const onPointerMove = (event) => {
     drag.moving = true;
     clearTimeout(settleTimer);
   }
-  // Past either end the sheet resists, like a rubber band.
+  // Rubber band past either end.
   let height = drag.startHeight - dy;
   if (height > drag.maxHeight) height = drag.maxHeight + (height - drag.maxHeight) * 0.2;
   if (height < 0) height *= 0.2;
@@ -129,7 +109,7 @@ function onPointerUp(event) {
   if (!current?.moving) return; // a tap: the click handler toggles
 
   swiped = true; // the click that may follow must not toggle it back
-  // Stale velocity if the finger rested before lifting.
+  // The finger rested before lifting: no fling.
   const velocity = event.timeStamp - current.lastTime > 100 ? 0 : current.velocity;
   const next =
     Math.abs(velocity) > FLING_VELOCITY ? velocity < 0 : current.height > current.maxHeight / 2;
@@ -144,10 +124,9 @@ function onPointerUp(event) {
 
 const onPointerDown = (event) => {
   swiped = false;
-  // The Export button handles its own taps.
   if (isPanel.value || event.target.closest(".export-btn")) return;
   const maxHeight = openHeight();
-  // Starts from where the sheet is right now (it may still be settling).
+  // From where the sheet is now: it may still be settling.
   const startHeight = body.value.getBoundingClientRect().height;
   drag = {
     startY: event.clientY,
@@ -159,7 +138,7 @@ const onPointerDown = (event) => {
     velocity: 0,
     moving: false,
   };
-  // On window, so a drag that leaves the bar keeps working.
+  // On window, so a drag that leaves the bar keeps going.
   removeWindowListeners();
   window.addEventListener("pointermove", onPointerMove);
   window.addEventListener("pointerup", onPointerUp);
@@ -176,7 +155,6 @@ const onToggleClick = () => {
   open.value = !open.value;
 };
 
-const SCROLLBAR_LINGER_MS = 900;
 const scrolling = ref(false);
 let scrollTimer = null;
 const onScroll = () => {
@@ -195,7 +173,6 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="toolbox" :class="{ open }" aria-label="Controls">
-    <!-- Mobile only -->
     <span ref="maxProbe" class="max-probe" aria-hidden="true"></span>
     <div class="drawer-bar" @pointerdown="onPointerDown">
       <span class="grip" aria-hidden="true">═══</span>
@@ -221,25 +198,25 @@ onBeforeUnmount(() => {
     <div id="toolbox-body" ref="body" class="drawer-body" :inert="bodyHidden">
       <div class="drawer-inner" :class="{ scrolling }" @scroll.passive="onScroll">
         <div class="drawer-content">
-          <LcdStepper v-model="charSet" :options="CHARSETS" label="Character set" />
+          <LcdStepper v-model="settings.charSet" :options="CHARSETS" label="Character set" />
 
           <div class="faders">
             <SliderComponent
-              v-model="contrast"
+              v-model="settings.contrast"
               label="Contrast"
               :min="CONTRAST_RANGE.min"
               :max="CONTRAST_RANGE.max"
             />
 
             <SliderComponent
-              v-model="blackPoint"
+              v-model="settings.blackPoint"
               label="Black point"
               :min="BLACK_POINT_RANGE.min"
               :max="BLACK_POINT_RANGE.max"
             />
 
             <SliderComponent
-              v-model="charSize"
+              v-model="settings.charSize"
               label="Definition"
               :min="CHAR_SIZE_RANGE.min"
               :max="CHAR_SIZE_RANGE.max"
@@ -247,37 +224,36 @@ onBeforeUnmount(() => {
             />
 
             <SliderComponent
-              v-model="glitch"
+              v-model="settings.glitch"
               label="Glitch"
               :min="GLITCH_RANGE.min"
               :max="GLITCH_RANGE.max"
             />
 
             <SliderComponent
-              v-model="depth"
-              :class="{ off: !relief }"
-              :inert="!relief"
+              v-model="settings.depth"
+              :class="{ off: !settings.relief }"
+              :inert="!settings.relief"
               label="3D Depth"
               :min="DEPTH_RANGE.min"
               :max="DEPTH_RANGE.max"
             />
           </div>
 
-          <SegmentedControl v-model="format" :options="FORMATS" label="Format" />
+          <SegmentedControl v-model="settings.format" :options="FORMATS" label="Format" />
 
           <div class="toggles" role="group" aria-label="Effects">
-            <ToggleSwitch v-model="invert" label="Invert" />
-            <ToggleSwitch v-model="stretch" label="Stretch" />
-            <ToggleSwitch v-model="scale" label="Scale" />
-            <ToggleSwitch v-model="color" label="Color" />
-            <ToggleSwitch v-model="relief" label="3D" latch />
-            <ToggleSwitch v-model="motion" label="FX Motion" />
+            <ToggleSwitch v-model="settings.invert" label="Invert" />
+            <ToggleSwitch v-model="settings.stretch" label="Stretch" />
+            <ToggleSwitch v-model="settings.scale" label="Scale" />
+            <ToggleSwitch v-model="settings.color" label="Color" />
+            <ToggleSwitch v-model="settings.relief" label="3D" latch />
+            <ToggleSwitch v-model="settings.motion" label="FX Motion" />
           </div>
 
           <div class="actions">
             <slot name="actions" />
 
-            <!-- Desktop only; mobile has Export in the drawer bar -->
             <button
               type="button"
               class="rack-btn export-btn desktop-export"
@@ -294,14 +270,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* ---------- Mobile (base): bottom drawer ---------- */
 .toolbox {
-  /* Open drawer height: everything left below the full-width canvas
-     (screen - canvas - notch - this bar and its paddings/borders), so it
-     opens right up to the canvas's bottom edge and the canvas never shrinks.
-     --ratio (the format, set on the page) gives the canvas's height. Tall
-     formats and short screens still get 40% of the screen; there the canvas
-     scales down to make room. */
+  /* Open: all the height below the full-width canvas (screen - canvas - insets
+     - bar), at least 40% of the screen; past that, the canvas scales down. */
   --drawer-max: max(
     40dvh,
     calc(
@@ -331,7 +302,6 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 0.75rem;
   padding-top: 1rem;
-  /* Vertical drags here are swipes, not page scrolls. */
   touch-action: none;
 }
 
@@ -370,12 +340,6 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.export-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-/* 0fr -> 1fr animates the drawer to its content height. */
 .drawer-body {
   display: grid;
   grid-template-rows: 0fr;
@@ -416,10 +380,6 @@ onBeforeUnmount(() => {
   .faders {
     gap: 0;
   }
-}
-
-.off {
-  visibility: hidden;
 }
 
 .toggles {
@@ -466,7 +426,6 @@ onBeforeUnmount(() => {
   }
 }
 
-/* ---------- Landscape phone: scrollable side panel ---------- */
 @media (orientation: landscape) and (max-height: 599px) {
   .toolbox {
     height: 100%;
@@ -506,10 +465,7 @@ onBeforeUnmount(() => {
   }
 }
 
-/* ---------- Desktop: today's side panel ---------- */
 @media (min-width: 900px) and (min-height: 600px) {
-  /* Exactly the height it is given (the canvas's); the controls spread over
-     it, and scroll inside it when they don't fit. */
   .toolbox {
     --pad: 1.5rem;
     height: 100%;
@@ -529,8 +485,7 @@ onBeforeUnmount(() => {
     min-height: 0;
   }
 
-  /* Pushes the scrollbar just outside the panel's border; the padding puts
-     the controls back. */
+  /* The scrollbar sits just outside the panel's border. */
   .drawer-inner,
   .open .drawer-inner {
     --outside: calc(var(--pad) + 1px + 0.5rem);
@@ -545,7 +500,6 @@ onBeforeUnmount(() => {
 
   .drawer-content {
     min-height: 100%;
-    /* Room for focus outlines inside the scroll area. */
     padding: 0.25rem;
     gap: 1.5rem;
   }

@@ -19,8 +19,8 @@ const loadFont = () =>
     throw e;
   }));
 
-// Centred on (0, 0) like the atlas draws them: middle of the advance width,
-// and vertically the em box middle (canvas textBaseline "middle").
+// Path data centred on (0, 0) like the atlas draws them: middle of the advance
+// width, and the em box middle (canvas textBaseline "middle").
 export async function loadOutlines(chars) {
   const font = await loadFont();
   const scale = OUTLINE_UNIT / font.unitsPerEm;

@@ -1,8 +1,9 @@
 <script setup>
 import { computed, useId } from "vue";
+import { ARROW_STEP } from "@/constants";
 
 const props = defineProps({
-  options: { type: Array, required: true }, // [{ name, value }]
+  options: { type: Array, required: true },
   label: { type: String, required: true },
 });
 
@@ -17,8 +18,6 @@ const index = computed(() =>
 );
 const current = computed(() => props.options[index.value]);
 const pad = (n) => String(n).padStart(2, "0");
-// The set's own glyphs, densest first, minus the trailing space.
-// The first `accent` glyphs (written densest first) show in the accent colour.
 const preview = computed(() =>
   Array.from(current.value.value.trimEnd())
     .slice(0, 12)
@@ -31,8 +30,7 @@ const step = (delta) => {
 };
 
 function onKeydown(event) {
-  const keys = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
-  if (event.key in keys) step(keys[event.key]);
+  if (event.key in ARROW_STEP) step(ARROW_STEP[event.key]);
   else if (event.key === "Home") model.value = props.options[0].value;
   else if (event.key === "End") model.value = props.options.at(-1).value;
   else return;

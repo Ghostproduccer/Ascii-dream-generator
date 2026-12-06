@@ -1,66 +1,70 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
+  ACCENT_COLOR,
   CANVAS_COLOR,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
-  MOTION_LOOP_SECONDS,
-  ACCENT_COLOR,
   CHARSETS,
-  FORMATS,
-  PIXEL_DENSITY,
+  DEFAULT_SETTINGS,
   EXPORT_SIZES,
+  FORMATS,
+  MOTION_LOOP_SECONDS,
+  PIXEL_DENSITY,
   VIDEO_TYPES,
 } from "@/constants";
-import { buildSvg, computeGrid, fitRect } from "@/utils/ascii";
+import { buildSvg, cellsToGrid, computeGrid, fitRect } from "@/utils/ascii";
+import { once, untilAborted, wait } from "@/utils/async";
 import { frameSize, growFrame } from "@/utils/frame";
 import { exportName, pixelSize } from "@/utils/exportName";
 import { createZip } from "@/utils/zip";
-import { loadOutlines, OUTLINE_UNIT } from "@/render/svgOutlines";
-import { encodeMp4, videoBitrate, videoConfig } from "@/render/videoExport";
 import { dataUrlToBlob, saveFile } from "@/utils/download";
 import { usePinchZoom } from "@/composables/usePinchZoom";
-import { EMPTY_CELL, MAX_GLYPHS, createAsciiRenderer } from "@/render/asciiRenderer";
-import { SCALE_MIN } from "@/render/shaders";
+import { loadOutlines, OUTLINE_UNIT } from "@/render/svgOutlines";
+import { encodeMp4, videoBitrate, videoConfig } from "@/render/videoExport";
+import { MAX_GLYPHS, createAsciiRenderer } from "@/render/asciiRenderer";
 import { IDENTITY, reliefCamera } from "@/render/camera";
 import { buildGlyphAtlas, loadGlyphFont, measureGlyphs } from "@/render/glyphAtlas";
 import { computeLevels, keyOutBlack, smoothLevels, sortByCoverage } from "@/render/tone";
+import {
+  HAS_FRAME_CALLBACK,
+  createVideo,
+  isVideo,
+  loadImage,
+  mediaSize,
+  releaseVideo,
+} from "@/render/media";
 
 const props = defineProps({
   // { kind: "image" | "video", url } | { kind: "webcam", stream, mirrored }
   source: { type: Object, default: null },
-  // 0..100 each; contrast 50 = neutral.
-  contrast: { type: Number, default: 50 },
-  blackPoint: { type: Number, default: 10 },
-  invert: { type: Boolean, default: false },
-  // true: stretched to fill the canvas; false: the whole image fits in it.
-  stretch: { type: Boolean, default: true },
-  charSize: { type: Number, default: 10 },
-  charSet: { type: String, default: "@%#*+=-:. " },
-  glitch: { type: Number, default: 0 },
-  // Glyphs shrink with their ink (halftone-like), and/or take the image's colour.
-  scale: { type: Boolean, default: false },
-  color: { type: Boolean, default: false },
-  // 3D relief, and its depth 0..100.
-  relief: { type: Boolean, default: false },
-  depth: { type: Number, default: 25 },
-  // Animates what is on: the glitch re-rolls, the relief breathes.
-  motion: { type: Boolean, default: false },
-  format: { type: String, default: "4:3" },
+  contrast: { type: Number, default: DEFAULT_SETTINGS.contrast },
+  blackPoint: { type: Number, default: DEFAULT_SETTINGS.blackPoint },
+  invert: { type: Boolean, default: DEFAULT_SETTINGS.invert },
+  stretch: { type: Boolean, default: DEFAULT_SETTINGS.stretch },
+  charSize: { type: Number, default: DEFAULT_SETTINGS.charSize },
+  charSet: { type: String, default: DEFAULT_SETTINGS.charSet },
+  glitch: { type: Number, default: DEFAULT_SETTINGS.glitch },
+  scale: { type: Boolean, default: DEFAULT_SETTINGS.scale },
+  color: { type: Boolean, default: DEFAULT_SETTINGS.color },
+  relief: { type: Boolean, default: DEFAULT_SETTINGS.relief },
+  depth: { type: Number, default: DEFAULT_SETTINGS.depth },
+  motion: { type: Boolean, default: DEFAULT_SETTINGS.motion },
+  format: { type: String, default: DEFAULT_SETTINGS.format },
   fullscreen: { type: Boolean, default: false },
 });
+const emit = defineEmits(["exit-fullscreen"]);
 
 const canvasContainer = ref(null);
+const viewport = ref(null);
 const recording = ref(false);
-// "loop" (image, one motion loop) | "file" (a whole video) | "live" (webcam, until Stop)
+// "loop" | "file" | "live" | "export"
 const recordingKind = ref(null);
-const progress = ref(0); // 0..1 through a whole-video recording
-// The current source's kind, once loaded: "image" | "video" | "webcam".
+const progress = ref(0);
 const mediaKind = ref(null);
 const playing = ref(false);
 const aspect = ref(CANVAS_WIDTH / CANVAS_HEIGHT);
-const viewport = ref(null);
-const emit = defineEmits(["exit-fullscreen"]);
+
 const { scale: zoom, reset: resetZoom } = usePinchZoom(viewport, {
   onDoubleTap: () => {
     if (!props.fullscreen) return false;
@@ -69,52 +73,61 @@ const { scale: zoom, reset: resetZoom } = usePinchZoom(viewport, {
   },
 });
 
-// Relief lift at Depth 100, in image heights / 2 (camera ≈ 6.3 away).
+// Relief lift at Depth 100, in half image heights.
 const DEPTH_MAX = 4.5;
 const BREATH = 0.25;
 const TILT_PER_PX = 0.006;
 const MAX_TILT = 0.9;
-
-// Clean (black point) at 100: this share of the ink range stays empty.
+// Share of the ink range left empty at Black point 100.
 const BLACK_POINT_MAX = 0.9;
-// Auto-levels: size of the image they're measured on, and how fast they follow
-// a playing video (per frame; 1 = jump).
 const STATS_W = 80;
 const STATS_H = 60;
 const LEVELS_EASE = 0.15;
+const LEVELS_INTERVAL_MS = 100;
+const MAX_CANVAS_SIDE = 4096;
+const MAX_EXPORT_FRAMES = 1800;
+const ACCENT_RGB = [1, 3, 5].map((i) => parseInt(ACCENT_COLOR.slice(i, i + 2), 16) / 255);
+const NO_RECORDER = "Video export isn't supported in this browser";
 
-// Not reactive on purpose: GPU and frame state the template never renders.
 let canvas = null;
 let renderer = null;
 let fontFamily = null;
-let sourceMedia = null; // the decoded <img> or the playing <video>
-let mirrored = false; // front webcam: drawn as a mirror
-let sourceCanvas = null; // the source at sampling size, kept to rebuild a lost context
+let sourceMedia = null;
+let mirrored = false;
+let sourceCanvas = null;
 let sourceCtx = null;
-let statsCtx = null; // a tiny copy of the source, read back for auto-levels
+let statsCtx = null;
+let scratchCanvas = null;
 let levels = { lo: 0, hi: 1 };
-let glyphChars = []; // the glyphs the atlas holds, from least ink
-let dithered = false; // the charset asks for dithering
-let accentFrom = 0; // glyphs from this index up are drawn in the accent colour
-const ACCENT_RGB = [1, 3, 5].map((i) => parseInt(ACCENT_COLOR.slice(i, i + 2), 16) / 255);
-let frameDirty = false; // a new video frame is waiting to be uploaded
-let loadToken = 0; // bumps on every source change, so stale loads give up
+let levelsTarget = levels;
+let levelsAt = -Infinity;
+let glyphChars = [];
+let dithered = false;
+let accentFrom = 0;
+let frameDirty = false;
+let loadToken = 0;
 let liveRecorder = null;
-let seed = 0; // glitch pattern, new for every source
+let seed = 0;
 let atlasDirty = true;
-let pendingFrame = null; // a one-off redraw (motion off)
-let loopFrame = null; // the animation loop (motion on)
+let pendingFrame = null;
+let loopFrame = null;
 let loopStart = 0;
-let recordingMotion = null; // true: motion forced on while a video records
+// Motion forced on while a recording or export runs.
+let recordingMotion = null;
+let exporting = false;
+let offline = false;
+let easeLevels = false;
+const outlineCache = new Map();
 const tilt = { yaw: 0, pitch: 0 };
 
 let frame = { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, density: PIXEL_DENSITY };
-const MAX_CANVAS_SIDE = 4096;
 let containerSize = { width: 0, height: 0 };
 let resizeObserver = null;
 
 const activeMotion = () => recordingMotion ?? props.motion;
 const grid = () => computeGrid(frame.width, frame.height, props.charSize);
+const sourceIsVideo = () => isVideo(sourceMedia);
+const videoPlaying = () => sourceIsVideo() && !sourceMedia.paused && !sourceMedia.ended;
 
 function formatFrame() {
   const format = FORMATS.find((f) => f.value === props.format) ?? FORMATS[0];
@@ -129,22 +142,34 @@ function formatFrame() {
 const capDensity = (density, { width, height }) =>
   Math.round(Math.min(density, MAX_CANVAS_SIDE / width, MAX_CANVAS_SIDE / height) * 100) / 100;
 
-// Recordings and exports keep the canvas size they started with.
-function targetFrame() {
-  if (recording.value || exporting) return frame;
-  const base = formatFrame();
-  aspect.value = base.width / base.height;
+// From the window, not the container, so moving the drawer never reallocates
+// the canvas; in half steps so small changes don't either.
+function previewDensity({ width, height }) {
+  const shown = Math.min(window.innerWidth, (window.innerHeight * width) / height);
+  const density = Math.ceil((2 * (window.devicePixelRatio || 1) * shown) / width) / 2;
+  return Math.max(1, Math.min(PIXEL_DENSITY, density));
+}
+
+function targetFrame(base) {
   const { width: cw, height: ch } = containerSize;
-  if (!props.fullscreen || !cw || !ch) return { ...base, density: capDensity(PIXEL_DENSITY, base) };
+  if (!props.fullscreen || !cw || !ch)
+    return { ...base, density: capDensity(previewDensity(base), base) };
   const grown = growFrame(base, cw / ch);
   const screenDensity = (cw * (window.devicePixelRatio || 1)) / grown.width;
   return { ...grown, density: capDensity(screenDensity, grown) };
 }
 
-// Redraws at once: resizing clears the canvas.
+const sizeCanvas = () => {
+  canvas.width = Math.round(frame.width * frame.density);
+  canvas.height = Math.round(frame.height * frame.density);
+};
+
+// Recordings and exports keep the canvas size they started with.
 function syncFrame() {
-  if (!canvas) return;
-  const next = targetFrame();
+  if (!canvas || recording.value || exporting) return;
+  const base = formatFrame();
+  aspect.value = base.width / base.height;
+  const next = targetFrame(base);
   if (
     next.width === frame.width &&
     next.height === frame.height &&
@@ -153,8 +178,7 @@ function syncFrame() {
     return;
   }
   frame = next;
-  canvas.width = Math.round(frame.width * frame.density);
-  canvas.height = Math.round(frame.height * frame.density);
+  sizeCanvas();
   sourceCanvas.width = frame.width;
   sourceCanvas.height = frame.height;
   sourceCtx.imageSmoothingQuality = "high"; // a resize resets the context
@@ -166,30 +190,24 @@ function syncFrame() {
 
 function ensureAtlas(cols) {
   if (!atlasDirty || !fontFamily) return;
-  // Ordered by measured ink, so tones step evenly whatever the charset order.
   const { chars, coverages } = measureGlyphs(props.charSet, fontFamily);
   const sorted = sortByCoverage(chars.slice(0, MAX_GLYPHS), coverages.slice(0, MAX_GLYPHS));
+  glyphChars = sorted.chars;
   // The tile row must fit the GPU's texture limit (big characters at 4K).
   const naturalTile = Math.ceil(canvas.width / cols);
-  const tilePx = Math.min(naturalTile, Math.floor(renderer.maxSize() / sorted.chars.length));
-  glyphChars = sorted.chars;
-  const info = CHARSETS.find((c) => c.value === props.charSet) ?? {};
-  dithered = !!info.dither;
-  accentFrom = glyphChars.length - (info.accent ?? 0);
-  const { canvas: atlas, count } = buildGlyphAtlas(
-    glyphChars,
-    tilePx,
-    props.charSize * frame.density * (tilePx / naturalTile),
-    fontFamily,
-  );
-  renderer.setAtlas(atlas, count, tilePx, sorted.coverage);
+  const tilePx = Math.min(naturalTile, Math.floor(renderer.maxSize() / glyphChars.length));
+  const charset = CHARSETS.find((c) => c.value === props.charSet) ?? {};
+  dithered = !!charset.dither;
+  accentFrom = glyphChars.length - (charset.accent ?? 0);
+  const fontPx = props.charSize * frame.density * (tilePx / naturalTile);
+  const atlas = buildGlyphAtlas(glyphChars, tilePx, fontPx, fontFamily);
+  renderer.setAtlas(atlas, glyphChars.length, tilePx, sorted.coverage);
   atlasDirty = false;
 }
 
 function drawNow(phase = null) {
   if (!renderer) return;
-  // Video: upload the newest frame (every frame where we can't tell).
-  if (isVideo() && (frameDirty || !HAS_FRAME_CALLBACK)) {
+  if (sourceIsVideo() && (frameDirty || !HAS_FRAME_CALLBACK)) {
     paintSource();
     frameDirty = false;
   }
@@ -200,7 +218,7 @@ function drawNow(phase = null) {
   const moving = phase !== null || activeMotion();
   const elapsed = (performance.now() - loopStart) / 1000;
   phase ??= moving ? (elapsed % MOTION_LOOP_SECONDS) / MOTION_LOOP_SECONDS : 0;
-  // Breath: full depth at the loop's start (and when still), easing off mid-loop.
+  // Full depth at the loop's start, easing off mid-loop.
   const breath = 1 - BREATH * (0.5 - 0.5 * Math.cos(phase * Math.PI * 2));
 
   renderer.draw({
@@ -226,7 +244,6 @@ function drawNow(phase = null) {
   });
 }
 
-// ---- Frame scheduling: a loop while something moves, one-off redraws otherwise ----
 function requestDraw() {
   if (offline || loopFrame !== null || pendingFrame !== null) return;
   pendingFrame = requestAnimationFrame(() => {
@@ -240,9 +257,11 @@ function tick() {
   drawNow();
 }
 
+// A loop only while the picture changes by itself; new video frames otherwise
+// request their own draw (watchFrames).
 function syncLoop() {
   if (offline) return;
-  const moving = activeMotion() || videoPlaying();
+  const moving = activeMotion() || (videoPlaying() && !HAS_FRAME_CALLBACK);
   if (moving && loopFrame === null) {
     loopStart = performance.now();
     cancelAnimationFrame(pendingFrame);
@@ -255,7 +274,6 @@ function syncLoop() {
   }
 }
 
-// ---- Renderer lifetime ----
 function initRenderer() {
   try {
     renderer = createAsciiRenderer(canvas);
@@ -265,27 +283,16 @@ function initRenderer() {
     return;
   }
   atlasDirty = true;
-  paintSource(); // after a lost context: re-upload the current image / frame
+  paintSource();
   requestDraw();
 }
 
-// ---- Source: an image, a video file or the webcam ----
-const HAS_FRAME_CALLBACK =
-  typeof HTMLVideoElement !== "undefined" &&
-  "requestVideoFrameCallback" in HTMLVideoElement.prototype;
-
-const isVideo = () => sourceMedia instanceof HTMLVideoElement;
-const videoPlaying = () => isVideo() && !sourceMedia.paused && !sourceMedia.ended;
-const mediaSize = (m) =>
-  m instanceof HTMLVideoElement ? [m.videoWidth, m.videoHeight] : [m.naturalWidth, m.naturalHeight];
-
-// Draws the current image / video frame at sampling size (stretched or
-// fitted, see fitRect; the bands left around a fit stay transparent, so they
-// render no glyphs) and uploads it.
+// The source at sampling size; the bands left around a fit stay transparent,
+// so they render no glyphs.
 function paintSource() {
   if (!sourceMedia || !sourceCtx) return;
   const [w, h] = mediaSize(sourceMedia);
-  if (!w || !h) return; // a video without its first frame yet
+  if (!w || !h) return;
   const rect = fitRect(w, h, frame.width, frame.height, props.stretch);
   sourceCtx.clearRect(0, 0, frame.width, frame.height);
   sourceCtx.save();
@@ -299,26 +306,31 @@ function paintSource() {
   renderer?.setImage(sourceCanvas);
 }
 
-// Auto-levels from a tiny copy of the source; eased while a video plays.
+// Measuring reads pixels back from the GPU: a playing video measures a few
+// times a second and eases toward the result.
 function updateLevels() {
-  statsCtx.clearRect(0, 0, STATS_W, STATS_H);
-  statsCtx.drawImage(sourceCanvas, 0, 0, STATS_W, STATS_H);
-  const next = computeLevels(statsCtx.getImageData(0, 0, STATS_W, STATS_H).data);
-  levels = smoothLevels(levels, next, videoPlaying() || easeLevels ? LEVELS_EASE : 1);
+  const live = videoPlaying();
+  const now = performance.now();
+  if (!live || now - levelsAt >= LEVELS_INTERVAL_MS) {
+    statsCtx.clearRect(0, 0, STATS_W, STATS_H);
+    statsCtx.drawImage(sourceCanvas, 0, 0, STATS_W, STATS_H);
+    levelsTarget = computeLevels(statsCtx.getImageData(0, 0, STATS_W, STATS_H).data);
+    levelsAt = now;
+  }
+  levels = smoothLevels(levels, levelsTarget, live || easeLevels ? LEVELS_EASE : 1);
 }
 
-function buildSource() {
+function repaint() {
   paintSource();
   requestDraw();
 }
 
-// Marks every new decoded frame, for as long as this video is the source.
 function watchFrames(video) {
   if (!HAS_FRAME_CALLBACK) return;
   const onFrame = () => {
     if (video !== sourceMedia) return;
     frameDirty = true;
-    requestDraw(); // also shows frames reached by seeking while paused
+    requestDraw();
     video.requestVideoFrameCallback(onFrame);
   };
   video.requestVideoFrameCallback(onFrame);
@@ -329,48 +341,12 @@ const onPlayState = () => {
   if (!recording.value) syncLoop();
 };
 
-const onVideoResize = () => syncFrame();
-
-function releaseVideo() {
-  if (!isVideo()) return;
-  const video = sourceMedia;
-  video.removeEventListener("play", onPlayState);
-  video.removeEventListener("pause", onPlayState);
-  video.removeEventListener("resize", onVideoResize);
-  video.pause();
-  video.removeAttribute("src");
-  video.srcObject = null;
-  video.load(); // frees the decoder; fires "emptied" for anything awaiting it
-  video.remove();
-}
-
-const once = (target, ...events) =>
-  new Promise((resolve) => {
-    const done = (event) => {
-      events.forEach((name) => target.removeEventListener(name, done));
-      resolve(event);
-    };
-    events.forEach((name) => target.addEventListener(name, done));
-  });
-
-async function createVideo(src) {
-  const video = document.createElement("video");
-  video.muted = true;
-  video.defaultMuted = true;
-  video.playsInline = true;
-  video.setAttribute("playsinline", "");
-  video.loop = src.kind === "video";
-  // In the DOM (invisible): some mobile browsers don't decode off-DOM videos.
-  video.className = "source-video";
-  canvasContainer.value.appendChild(video);
-  if (src.kind === "webcam") video.srcObject = src.stream;
-  else video.src = src.url;
-  if (video.readyState < 2) await once(video, "loadeddata", "error");
-  if (video.error) {
-    video.remove();
-    throw video.error;
-  }
-  return video;
+function dropVideo() {
+  if (!sourceIsVideo()) return;
+  sourceMedia.removeEventListener("play", onPlayState);
+  sourceMedia.removeEventListener("pause", onPlayState);
+  sourceMedia.removeEventListener("resize", syncFrame);
+  releaseVideo(sourceMedia);
 }
 
 async function loadSource(src) {
@@ -378,30 +354,25 @@ async function loadSource(src) {
   stopLiveRecording();
   if (!src) return;
   try {
-    let media;
-    if (src.kind === "image") {
-      media = new Image();
-      media.src = src.url;
-      await media.decode();
-    } else {
-      media = await createVideo(src);
-    }
-    // Unmounted, or a newer source was chosen while this one loaded.
+    const media =
+      src.kind === "image"
+        ? await loadImage(src.url)
+        : await createVideo(src, canvasContainer.value);
     if (!canvas || token !== loadToken) {
-      if (media instanceof HTMLVideoElement) media.remove();
+      if (isVideo(media)) releaseVideo(media);
       return;
     }
-    releaseVideo();
+    dropVideo();
     sourceMedia = media;
     mirrored = src.kind === "webcam" && src.mirrored;
     mediaKind.value = src.kind;
     seed = Math.floor(Math.random() * 2 ** 32);
     resetZoom();
     syncFrame();
-    if (isVideo()) {
+    if (isVideo(media)) {
       media.addEventListener("play", onPlayState);
       media.addEventListener("pause", onPlayState);
-      media.addEventListener("resize", onVideoResize);
+      media.addEventListener("resize", syncFrame);
       watchFrames(media);
       frameDirty = true;
       await media.play().catch(() => {}); // autoplay refused: the play button starts it
@@ -410,65 +381,17 @@ async function loadSource(src) {
       playing.value = false;
       syncLoop();
     }
-    buildSource();
+    repaint();
   } catch (e) {
     console.error("Source load error:", e);
   }
 }
 
-// Video files only: the webcam is always live.
 function togglePlay() {
   if (mediaKind.value !== "video" || recording.value) return;
   if (sourceMedia.paused) sourceMedia.play().catch(() => {});
   else sourceMedia.pause();
 }
-
-// ---- Exports ----
-const hex = (v) => Math.round(v).toString(16).padStart(2, "0");
-
-// One cell's colour and size in the SVG, as the glyph shaders draw it.
-function cellStyle(i, inks, colors) {
-  const style = {};
-  if (props.scale) style.scale = SCALE_MIN + (1 - SCALE_MIN) * Math.sqrt(inks[i] / 255);
-  if (props.color) {
-    const rgb = colors.subarray(i * 3, i * 3 + 3);
-    const peak = Math.max(...rgb);
-    if (peak > 0) style.fill = `#${Array.from(rgb, (v) => hex((v / peak) * 255)).join("")}`;
-  }
-  return style;
-}
-// The flat character grid of the current frame, for SVG / TXT.
-function currentLines() {
-  const { cols, rows, indices, inks, colors } = renderer.readCells();
-  const chars = glyphChars;
-  const lines = [];
-  for (let row = 0; row < rows; row++) {
-    let line = "";
-    for (let col = 0; col < cols; col++) {
-      const index = indices[row * cols + col];
-      line += index === EMPTY_CELL ? " " : (chars[index] ?? " ");
-    }
-    lines.push(line);
-  }
-  const { tileW, tileH } = grid();
-  return {
-    lines,
-    width: frame.width,
-    height: frame.height,
-    charSize: props.charSize,
-    accent: { chars: new Set(glyphChars.slice(accentFrom)), color: ACCENT_COLOR },
-    cellStyle: (row, col) => cellStyle(row * cols + col, inks, colors),
-    tileW,
-    tileH,
-  };
-}
-
-// ---- Export rendering ----
-let exporting = false;
-let offline = false;
-let easeLevels = false;
-const MAX_EXPORT_FRAMES = 1800;
-const outlineCache = new Map();
 
 const exportSize = (longSide) => pixelSize(longSide, frame.width / frame.height);
 
@@ -482,8 +405,7 @@ function withExportSize(size, fn) {
   exporting = true;
   const restore = () => {
     frame = saved;
-    canvas.width = Math.round(frame.width * frame.density);
-    canvas.height = Math.round(frame.height * frame.density);
+    sizeCanvas();
     atlasDirty = true;
     exporting = false;
     drawNow();
@@ -509,18 +431,18 @@ function withExportSize(size, fn) {
 }
 
 function transparentCopy() {
-  const copy = document.createElement("canvas");
-  copy.width = canvas.width;
-  copy.height = canvas.height;
-  const ctx = copy.getContext("2d", { willReadFrequently: true });
+  scratchCanvas ??= document.createElement("canvas");
+  scratchCanvas.width = canvas.width;
+  scratchCanvas.height = canvas.height;
+  const ctx = scratchCanvas.getContext("2d", { willReadFrequently: true });
   ctx.drawImage(canvas, 0, 0);
-  const image = ctx.getImageData(0, 0, copy.width, copy.height);
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
   keyOutBlack(image.data);
   ctx.putImageData(image, 0, 0);
-  return copy;
+  return scratchCanvas;
 }
 
-// Must run in the same task as the draw (toBlob copies the pixels at once).
+// Must run in the same task as the draw: toBlob copies the pixels at once.
 const canvasPng = (transparent) =>
   new Promise((resolve, reject) =>
     (transparent ? transparentCopy() : canvas).toBlob(
@@ -529,7 +451,7 @@ const canvasPng = (transparent) =>
     ),
   );
 
-// Stills stay synchronous: share sheets and the clipboard need the tap.
+// Synchronous: share sheets and the clipboard need the tap's user activation.
 function exportStill({ format, longSide, transparent }) {
   assertReady();
   const size = exportSize(longSide);
@@ -541,6 +463,8 @@ function exportStill({ format, longSide, transparent }) {
   return { blob, ...size };
 }
 
+const readGrid = () => cellsToGrid(renderer.readCells(), glyphChars, props);
+
 async function prepareSvg() {
   const key = props.charSet;
   if (!outlineCache.has(key)) outlineCache.set(key, await loadOutlines(Array.from(key)));
@@ -549,8 +473,15 @@ async function prepareSvg() {
 function exportSvg({ transparent }) {
   assertReady();
   drawNow();
+  const { tileW, tileH } = grid();
   const svg = buildSvg({
-    ...currentLines(),
+    ...readGrid(),
+    width: frame.width,
+    height: frame.height,
+    charSize: props.charSize,
+    tileW,
+    tileH,
+    accent: { chars: new Set(glyphChars.slice(accentFrom)), color: ACCENT_COLOR },
     outlines: outlineCache.get(props.charSet) ?? new Map(),
     unit: OUTLINE_UNIT,
     order: glyphChars,
@@ -567,11 +498,11 @@ function exportTxt() {
   assertReady();
   drawNow();
   const { cols, rows } = grid();
-  return { text: currentLines().lines.join("\n"), width: cols, height: rows };
+  return { text: readGrid().lines.join("\n"), width: cols, height: rows };
 }
 
 function clipPlan(fps) {
-  if (mediaKind.value === "video" && isVideo()) {
+  if (mediaKind.value === "video" && sourceIsVideo()) {
     return { frames: Math.max(1, Math.floor(sourceMedia.duration * fps)), video: sourceMedia };
   }
   return { frames: Math.round(MOTION_LOOP_SECONDS * fps), video: null };
@@ -579,13 +510,14 @@ function clipPlan(fps) {
 
 async function seekTo(video, time) {
   video.currentTime = Math.min(time, Math.max(0, video.duration - 0.001));
-  // Some browsers skip "seeked" when the time doesn't change: don't wait forever.
+  // Some browsers skip "seeked" when the time doesn't change.
   const event = await Promise.race([once(video, "seeked", "emptied"), wait(3000)]);
   if (event?.type === "emptied" || video !== sourceMedia) {
     throw new Error("The video changed during the export");
   }
 }
 
+// Frame-by-frame rendering, decoupled from real time.
 async function runOffline({ longSide, fps, signal }, body) {
   assertReady();
   const size = exportSize(longSide);
@@ -611,7 +543,7 @@ async function runOffline({ longSide, fps, signal }, body) {
   }
 
   const drawFrame = async (i) => {
-    if (signal?.aborted) throw new DOMException("Export cancelled", "AbortError");
+    signal?.throwIfAborted();
     const time = i / fps;
     if (video) {
       await seekTo(video, time);
@@ -672,7 +604,7 @@ async function exportVideo({ longSide, fps, onProgress, signal }) {
 async function exportInfo(fps) {
   const hd = exportSize(EXPORT_SIZES.hd);
   const k4 = exportSize(EXPORT_SIZES.k4);
-  const maxSide = renderer?.maxSize() ?? 4096;
+  const maxSide = renderer?.maxSize() ?? MAX_CANVAS_SIDE;
   const fits4k = Math.max(k4.width, k4.height) <= maxSide;
   const { cols, rows } = grid();
   return {
@@ -687,11 +619,8 @@ async function exportInfo(fps) {
   };
 }
 
-// ---- Real-time video (MediaRecorder): fallback and webcam ----
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-// Starts recording the canvas. `done` resolves to the finished file once
-// recorder.stop() is called. Null when recording isn't possible here.
+// MediaRecorder on the canvas: the fallback without WebCodecs, and the webcam.
+// `done` resolves to the file once recorder.stop() is called.
 function startRecorder(kind, fps) {
   if (recording.value || !renderer?.ready || !canvas.captureStream || !window.MediaRecorder) {
     return null;
@@ -730,8 +659,6 @@ function endRecording() {
   syncLoop();
 }
 
-const NO_RECORDER = "Video export isn't supported in this browser";
-
 function recordRealtime({ longSide, fps, onProgress, signal }) {
   const size = exportSize(longSide);
   return withExportSize(size, async () => {
@@ -743,7 +670,13 @@ function recordRealtime({ longSide, fps, onProgress, signal }) {
   });
 }
 
-// Image: one full motion loop, so the clip repeats seamlessly.
+async function finishRecording(rec, signal) {
+  rec.recorder.stop();
+  const file = await rec.done;
+  signal?.throwIfAborted();
+  return file;
+}
+
 async function recordLoop(fps, onProgress, signal) {
   const rec = startRecorder("loop", fps);
   if (!rec) throw new Error(NO_RECORDER);
@@ -753,21 +686,14 @@ async function recordLoop(fps, onProgress, signal) {
     100,
   );
   try {
-    // A video always moves: motion is forced on while it records.
     recordingMotion = true;
     rec.recorder.start();
-    // Restart the loop as the recorder starts, so the clip is exactly one loop.
+    // Restarts the loop with the recorder, so the clip is exactly one loop.
     cancelAnimationFrame(loopFrame);
     loopFrame = null;
     syncLoop();
-    await Promise.race([
-      wait(MOTION_LOOP_SECONDS * 1000),
-      signal ? once(signal, "abort") : new Promise(() => {}),
-    ]);
-    rec.recorder.stop();
-    const file = await rec.done;
-    if (signal?.aborted) throw new DOMException("Export cancelled", "AbortError");
-    return file;
+    await Promise.race([wait(MOTION_LOOP_SECONDS * 1000), untilAborted(signal)]);
+    return await finishRecording(rec, signal);
   } finally {
     clearInterval(timer);
     if (rec.recorder.state !== "inactive") rec.recorder.stop();
@@ -776,7 +702,6 @@ async function recordLoop(fps, onProgress, signal) {
   }
 }
 
-// Video file: the whole video, start to end, in real time.
 async function recordWholeVideo(fps, onProgress, signal) {
   const video = sourceMedia;
   const wasPlaying = videoPlaying();
@@ -796,16 +721,10 @@ async function recordWholeVideo(fps, onProgress, signal) {
     video.addEventListener("timeupdate", onTime);
     rec.recorder.start();
     await video.play();
-    syncLoop(); // keep drawing while it plays
+    syncLoop();
     // "emptied": the source was replaced mid-recording; keep what we have.
-    await Promise.race([
-      once(video, "ended", "emptied"),
-      signal ? once(signal, "abort") : new Promise(() => {}),
-    ]);
-    rec.recorder.stop();
-    const file = await rec.done;
-    if (signal?.aborted) throw new DOMException("Export cancelled", "AbortError");
-    return file;
+    await Promise.race([once(video, "ended", "emptied"), untilAborted(signal)]);
+    return await finishRecording(rec, signal);
   } finally {
     if (rec.recorder.state !== "inactive") rec.recorder.stop();
     video.removeEventListener("timeupdate", onTime);
@@ -815,6 +734,7 @@ async function recordWholeVideo(fps, onProgress, signal) {
   }
 }
 
+// The canvas keeps the export size until Stop saves the file.
 function startLiveRecording({ longSide, fps }) {
   assertReady();
   const size = exportSize(longSide);
@@ -824,7 +744,6 @@ function startLiveRecording({ longSide, fps }) {
     liveRecorder = rec;
     rec.recorder.start();
     syncLoop();
-    // The canvas size is restored once Stop saves the file.
     return rec.done
       .then((file) =>
         saveFile(file.blob, exportName({ format: props.format, ...size, ext: file.ext })),
@@ -862,7 +781,7 @@ defineExpose({
   },
 });
 
-// ---- 3D: drag to tilt (only unzoomed, one finger; pinch stays zoom) ----
+// Drag to tilt the relief: one finger, unzoomed (pinch stays zoom).
 let tiltPointer = null;
 let pointerCount = 0;
 const clampTilt = (v) => Math.max(-MAX_TILT, Math.min(MAX_TILT, v));
@@ -881,7 +800,7 @@ function onTiltMove(event) {
   tilt.pitch = clampTilt(tilt.pitch + (event.clientY - tiltPointer.y) * TILT_PER_PX);
   tiltPointer.x = event.clientX;
   tiltPointer.y = event.clientY;
-  requestDraw(); // with Motion off nothing else redraws
+  requestDraw();
 }
 
 function onTiltUp() {
@@ -892,21 +811,21 @@ function onTiltUp() {
 const onContextLost = (event) => event.preventDefault(); // allows a restore
 const onContextRestored = () => initRenderer();
 
+const TILT_EVENTS = {
+  pointerdown: onTiltDown,
+  pointermove: onTiltMove,
+  pointerup: onTiltUp,
+  pointercancel: onTiltUp,
+};
+
 onMounted(async () => {
   canvas = document.createElement("canvas");
-  // Fixed internal size (so exports are identical everywhere); CSS only scales
-  // how big it looks.
-  canvas.width = frame.width * frame.density;
-  canvas.height = frame.height * frame.density;
+  frame = targetFrame(formatFrame());
+  sizeCanvas();
   canvas.addEventListener("webglcontextlost", onContextLost);
   canvas.addEventListener("webglcontextrestored", onContextRestored);
   viewport.value.appendChild(canvas);
-
-  const vp = viewport.value;
-  vp.addEventListener("pointerdown", onTiltDown);
-  vp.addEventListener("pointermove", onTiltMove);
-  vp.addEventListener("pointerup", onTiltUp);
-  vp.addEventListener("pointercancel", onTiltUp);
+  Object.entries(TILT_EVENTS).forEach(([name, fn]) => viewport.value.addEventListener(name, fn));
 
   sourceCanvas = document.createElement("canvas");
   sourceCanvas.width = frame.width;
@@ -924,6 +843,7 @@ onMounted(async () => {
     syncFrame();
   });
   resizeObserver.observe(canvasContainer.value);
+  window.addEventListener("resize", syncFrame);
 
   initRenderer();
   loadSource(props.source);
@@ -936,32 +856,30 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   resizeObserver?.disconnect();
+  window.removeEventListener("resize", syncFrame);
   cancelAnimationFrame(pendingFrame);
   cancelAnimationFrame(loopFrame);
   pendingFrame = loopFrame = null;
-  const vp = viewport.value;
-  vp?.removeEventListener("pointerdown", onTiltDown);
-  vp?.removeEventListener("pointermove", onTiltMove);
-  vp?.removeEventListener("pointerup", onTiltUp);
-  vp?.removeEventListener("pointercancel", onTiltUp);
+  Object.entries(TILT_EVENTS).forEach(([name, fn]) =>
+    viewport.value?.removeEventListener(name, fn),
+  );
   canvas?.removeEventListener("webglcontextlost", onContextLost);
   canvas?.removeEventListener("webglcontextrestored", onContextRestored);
   loadToken++;
   stopLiveRecording();
-  releaseVideo();
+  dropVideo();
   renderer?.destroy();
   renderer = canvas = sourceCanvas = sourceCtx = statsCtx = sourceMedia = null;
 });
 
 watch(() => props.source, loadSource);
-watch(() => props.stretch, buildSource);
-// Full screen is synced by the resize observer; this releases a held frame.
+watch(() => props.stretch, repaint);
 watch(recording, syncFrame);
 watch(() => props.format, syncFrame);
 watch(
   () => props.motion,
   () => {
-    if (!recording.value) syncLoop(); // a recording restores the right state when it ends
+    if (!recording.value) syncLoop();
     requestDraw();
   },
 );
@@ -995,19 +913,17 @@ watch(
 
 <template>
   <div ref="canvasContainer" class="canvas-container">
-    <!-- The WebGL canvas goes in here; it clips the canvas while zoomed. -->
     <div ref="viewport" class="viewport" :class="{ zoomed: zoom > 1 }"></div>
   </div>
 </template>
 
 <style scoped>
-/* Mobile (base): the canvas runs edge to edge, nothing around it. */
 .canvas-container {
   width: 100%;
   background-color: var(--color-canvas);
 }
 
-/* The playing source video: in the DOM so every browser decodes it, never seen. */
+/* In the DOM so every browser decodes it, never seen. */
 .canvas-container :deep(.source-video) {
   position: fixed;
   top: 0;
@@ -1020,7 +936,6 @@ watch(
 
 .viewport {
   overflow: hidden;
-  /* Pinch, pan and 3D tilt are handled in JS. */
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -1039,7 +954,6 @@ watch(
   }
 }
 
-/* Scales the fixed-size canvas to its container (its 4:3 ratio sets the height). */
 .viewport :deep(canvas) {
   display: block;
   width: 100% !important;
@@ -1047,7 +961,6 @@ watch(
   will-change: transform;
 }
 
-/* Side panels (landscape phone, desktop): the framed canvas. */
 @media (orientation: landscape) and (max-height: 599px),
   (min-width: 900px) and (min-height: 600px) {
   .canvas-container {

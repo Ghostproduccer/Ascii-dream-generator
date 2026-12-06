@@ -5,7 +5,7 @@ const props = defineProps({
   label: { type: String, required: true },
   min: { type: Number, required: true },
   max: { type: Number, required: true },
-  // Moving right lowers the stored value (smaller characters = more definition).
+  // Moving right lowers the stored value.
   inverted: { type: Boolean, default: false },
 });
 
