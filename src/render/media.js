@@ -1,4 +1,4 @@
-import { once } from "@/utils/async";
+import { once, wait } from "@/utils/async";
 
 export const HAS_FRAME_CALLBACK =
   typeof HTMLVideoElement !== "undefined" &&
@@ -36,6 +36,7 @@ export async function createVideo(src, parent) {
     video.remove();
     throw video.error;
   }
+  if (src.kind === "video" && !Number.isFinite(video.duration)) await resolveDuration(video);
   return video;
 }
 
@@ -46,4 +47,11 @@ export function releaseVideo(video) {
   video.srcObject = null;
   video.load();
   video.remove();
+}
+
+// Chrome reports Infinity for MediaRecorder WebM files until it has seeked to the end.
+async function resolveDuration(video) {
+  video.currentTime = 1e101;
+  await Promise.race([once(video, "seeked", "error"), wait(3000)]);
+  video.currentTime = 0;
 }

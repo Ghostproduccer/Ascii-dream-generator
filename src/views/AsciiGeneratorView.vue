@@ -32,6 +32,7 @@ const onWebcam = async () => {
 
 const exportOpen = ref(false);
 
+const errorMessage = computed(() => sourceError.value || sketchRef.value?.error || "");
 const mediaKind = computed(() => sketchRef.value?.mediaKind ?? null);
 const recordingKind = computed(() => sketchRef.value?.recordingKind ?? null);
 const playing = computed(() => sketchRef.value?.playing ?? false);
@@ -208,7 +209,7 @@ function onDrop(event) {
             </label>
             <button type="button" class="custom-file-upload" @click="onWebcam">Webcam</button>
           </div>
-          <p v-if="sourceError" class="source-error" role="alert">{{ sourceError }}</p>
+          <p v-if="errorMessage" class="source-error" role="alert">{{ errorMessage }}</p>
         </template>
       </ToolBox>
     </div>
