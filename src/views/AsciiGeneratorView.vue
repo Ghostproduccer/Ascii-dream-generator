@@ -402,6 +402,13 @@ span.overlay-btn {
   flex: none;
 }
 
+/* Above the canvas, whose 3D glyphs may spill past its border. */
+.toolbox-slot,
+.canvas-overlay,
+.fullscreen-btn {
+  z-index: 1;
+}
+
 /* New file + Webcam, side by side. */
 .source-actions {
   display: grid;

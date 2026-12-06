@@ -7,7 +7,9 @@ import {
   MOTION_LOOP_SECONDS,
   ACCENT_COLOR,
   CHARSETS,
+  DESKTOP_MEDIA_QUERY,
   FORMATS,
+  LANDSCAPE_PHONE_MEDIA_QUERY,
   PIXEL_DENSITY,
   EXPORT_SIZES,
   VIDEO_TYPES,
@@ -22,7 +24,7 @@ import { dataUrlToBlob, saveFile } from "@/utils/download";
 import { usePinchZoom } from "@/composables/usePinchZoom";
 import { EMPTY_CELL, MAX_GLYPHS, createAsciiRenderer } from "@/render/asciiRenderer";
 import { SCALE_MIN } from "@/render/shaders";
-import { IDENTITY, reliefCamera } from "@/render/camera";
+import { IDENTITY, clipScale, reliefCamera } from "@/render/camera";
 import { buildGlyphAtlas, loadGlyphFont, measureGlyphs } from "@/render/glyphAtlas";
 import { computeLevels, keyOutBlack, smoothLevels, sortByCoverage } from "@/render/tone";
 
@@ -108,7 +110,15 @@ let loopStart = 0;
 let recordingMotion = null; // true: motion forced on while a video records
 const tilt = { yaw: 0, pitch: 0 };
 
-let frame = { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, density: PIXEL_DENSITY };
+let frame = { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, density: PIXEL_DENSITY, bleed: 0 };
+// 3D in the framed layouts: the canvas reaches this share of the frame past
+// each edge, so lifted glyphs break out of the border. Live view only.
+const BLEED = 0.25;
+// The brightest glyphs start to spill at this Depth (0..1).
+const SPILL_DEPTH = 0.6;
+const bleeding = ref(false);
+const frameRatio = ref(CANVAS_WIDTH / CANVAS_HEIGHT);
+let framedLayout = null;
 const MAX_CANVAS_SIDE = 4096;
 let containerSize = { width: 0, height: 0 };
 let resizeObserver = null;
@@ -126,8 +136,27 @@ function formatFrame() {
   return frameSize(ratio, CANVAS_WIDTH, CANVAS_HEIGHT);
 }
 
-const capDensity = (density, { width, height }) =>
-  Math.round(Math.min(density, MAX_CANVAS_SIDE / width, MAX_CANVAS_SIDE / height) * 100) / 100;
+const capDensity = (density, { width, height }, bleed) => {
+  const k = 1 + 2 * bleed;
+  return (
+    Math.round(
+      Math.min(density, MAX_CANVAS_SIDE / (width * k), MAX_CANVAS_SIDE / (height * k)) * 100,
+    ) / 100
+  );
+};
+
+function wantsBleed() {
+  framedLayout ??= window.matchMedia(`${DESKTOP_MEDIA_QUERY}, ${LANDSCAPE_PHONE_MEDIA_QUERY}`);
+  return props.relief && !props.fullscreen && zoom.value === 1 && framedLayout.matches;
+}
+
+function sizeCanvas() {
+  const k = 1 + 2 * frame.bleed;
+  canvas.width = Math.round(frame.width * frame.density * k);
+  canvas.height = Math.round(frame.height * frame.density * k);
+  bleeding.value = frame.bleed > 0;
+  frameRatio.value = frame.width / frame.height;
+}
 
 // Recordings and exports keep the canvas size they started with.
 function targetFrame() {
@@ -135,10 +164,13 @@ function targetFrame() {
   const base = formatFrame();
   aspect.value = base.width / base.height;
   const { width: cw, height: ch } = containerSize;
-  if (!props.fullscreen || !cw || !ch) return { ...base, density: capDensity(PIXEL_DENSITY, base) };
+  if (!props.fullscreen || !cw || !ch) {
+    const bleed = wantsBleed() ? BLEED : 0;
+    return { ...base, bleed, density: capDensity(PIXEL_DENSITY, base, bleed) };
+  }
   const grown = growFrame(base, cw / ch);
   const screenDensity = (cw * (window.devicePixelRatio || 1)) / grown.width;
-  return { ...grown, density: capDensity(screenDensity, grown) };
+  return { ...grown, bleed: 0, density: capDensity(screenDensity, grown, 0) };
 }
 
 // Redraws at once: resizing clears the canvas.
@@ -148,13 +180,13 @@ function syncFrame() {
   if (
     next.width === frame.width &&
     next.height === frame.height &&
-    next.density === frame.density
+    next.density === frame.density &&
+    next.bleed === frame.bleed
   ) {
     return;
   }
   frame = next;
-  canvas.width = Math.round(frame.width * frame.density);
-  canvas.height = Math.round(frame.height * frame.density);
+  sizeCanvas();
   sourceCanvas.width = frame.width;
   sourceCanvas.height = frame.height;
   sourceCtx.imageSmoothingQuality = "high"; // a resize resets the context
@@ -170,7 +202,7 @@ function ensureAtlas(cols) {
   const { chars, coverages } = measureGlyphs(props.charSet, fontFamily);
   const sorted = sortByCoverage(chars.slice(0, MAX_GLYPHS), coverages.slice(0, MAX_GLYPHS));
   // The tile row must fit the GPU's texture limit (big characters at 4K).
-  const naturalTile = Math.ceil(canvas.width / cols);
+  const naturalTile = Math.ceil((frame.width * frame.density) / cols);
   const tilePx = Math.min(naturalTile, Math.floor(renderer.maxSize() / sorted.chars.length));
   glyphChars = sorted.chars;
   const info = CHARSETS.find((c) => c.value === props.charSet) ?? {};
@@ -219,9 +251,12 @@ function drawNow(phase = null) {
     seed,
     phase,
     live: moving,
-    viewProj: props.relief
-      ? reliefCamera(tilt.pitch, tilt.yaw, frame.width / frame.height)
-      : IDENTITY,
+    viewProj: clipScale(
+      1 / (1 + 2 * frame.bleed),
+      props.relief ? reliefCamera(tilt.pitch, tilt.yaw, frame.width / frame.height) : IDENTITY,
+    ),
+    bleed: frame.bleed,
+    spillLift: SPILL_DEPTH * DEPTH_MAX * breath,
     depth: props.relief ? (props.depth / 100) * DEPTH_MAX * breath : 0,
   });
 }
@@ -482,8 +517,7 @@ function withExportSize(size, fn) {
   exporting = true;
   const restore = () => {
     frame = saved;
-    canvas.width = Math.round(frame.width * frame.density);
-    canvas.height = Math.round(frame.height * frame.density);
+    sizeCanvas();
     atlasDirty = true;
     exporting = false;
     drawNow();
@@ -492,7 +526,7 @@ function withExportSize(size, fn) {
   try {
     canvas.width = size.width;
     canvas.height = size.height;
-    frame = { ...frame, density: size.width / frame.width };
+    frame = { ...frame, density: size.width / frame.width, bleed: 0 };
     atlasDirty = true;
     const [bufferW, bufferH] = renderer.bufferSize();
     if (bufferW !== size.width || bufferH !== size.height) {
@@ -958,6 +992,7 @@ watch(() => props.stretch, buildSource);
 // Full screen is synced by the resize observer; this releases a held frame.
 watch(recording, syncFrame);
 watch(() => props.format, syncFrame);
+watch(() => zoom.value === 1, syncFrame);
 watch(
   () => props.motion,
   () => {
@@ -969,6 +1004,7 @@ watch(
   () => props.relief,
   () => {
     if (!props.relief) tilt.yaw = tilt.pitch = 0;
+    syncFrame();
     requestDraw();
   },
 );
@@ -996,7 +1032,12 @@ watch(
 <template>
   <div ref="canvasContainer" class="canvas-container">
     <!-- The WebGL canvas goes in here; it clips the canvas while zoomed. -->
-    <div ref="viewport" class="viewport" :class="{ zoomed: zoom > 1 }"></div>
+    <div
+      ref="viewport"
+      class="viewport"
+      :class="{ zoomed: zoom > 1, bleed: bleeding }"
+      :style="bleeding ? { aspectRatio: frameRatio, '--bleed': BLEED } : null"
+    ></div>
   </div>
 </template>
 
@@ -1045,6 +1086,20 @@ watch(
   width: 100% !important;
   height: auto !important;
   will-change: transform;
+}
+
+.viewport.bleed {
+  position: relative;
+  overflow: visible;
+}
+
+.viewport.bleed :deep(canvas) {
+  position: absolute;
+  top: calc(var(--bleed) * -100%);
+  left: calc(var(--bleed) * -100%);
+  width: calc((1 + 2 * var(--bleed)) * 100%) !important;
+  height: calc((1 + 2 * var(--bleed)) * 100%) !important;
+  pointer-events: none;
 }
 
 /* Side panels (landscape phone, desktop): the framed canvas. */

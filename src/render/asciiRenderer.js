@@ -58,9 +58,10 @@ export const EMPTY_CELL = 255;
  */
 export function createAsciiRenderer(canvas) {
   const gl = canvas.getContext("webgl2", {
-    alpha: false,
+    // Alpha only for the 3D bleed around the frame; inside it stays opaque.
+    alpha: true,
     antialias: true,
-    premultipliedAlpha: false,
+    premultipliedAlpha: true,
     // Exports read the canvas right after drawing, in the same task.
     preserveDrawingBuffer: false,
   });
@@ -172,6 +173,8 @@ export function createAsciiRenderer(canvas) {
      * @param {boolean} s.live       glitch moves with `phase`
      * @param {Float32Array} s.viewProj
      * @param {number} s.depth       3D lift for full brightness (0 = flat)
+     * @param {number} [s.bleed]     transparent margin around the frame, per side
+     * @param {number} [s.spillLift] lift a glyph needs to show in that margin
      */
     draw(s) {
       if (!this.ready) return;
@@ -214,8 +217,18 @@ export function createAsciiRenderer(canvas) {
       // Pass 3: one textured quad per cell.
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, canvas.width, canvas.height);
+      const bleed = s.bleed ?? 0;
+      const x = Math.round((canvas.width * bleed) / (1 + 2 * bleed));
+      const y = Math.round((canvas.height * bleed) / (1 + 2 * bleed));
+      if (bleed > 0) {
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(x, y, canvas.width - 2 * x, canvas.height - 2 * y);
+      }
       gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.disable(gl.SCISSOR_TEST);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
       gl.useProgram(glyphs.program);
@@ -238,6 +251,8 @@ export function createAsciiRenderer(canvas) {
       gl.uniform1f(gu.uDepth, s.depth);
       gl.uniform1i(gu.uAccentFrom, s.accentFrom ?? atlas.count);
       gl.uniform3fv(gu.uAccent, s.accentColor ?? [1, 1, 1]);
+      gl.uniform4f(gu.uFrame, x, y, canvas.width - x, canvas.height - y);
+      gl.uniform1f(gu.uSpillLift, s.spillLift ?? 1e9);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.cols * s.rows);
       gl.activeTexture(gl.TEXTURE0);
     },

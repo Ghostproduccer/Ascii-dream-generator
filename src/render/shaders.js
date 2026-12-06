@@ -247,6 +247,7 @@ uniform bool uColor;  // glyphs take their cell's colour
 out vec2 vUv;
 flat out float vGlyph;
 flat out vec3 vTint;
+flat out float vLift;
 
 const float SCALE_MIN = ${SCALE_MIN};
 
@@ -260,6 +261,7 @@ void main() {
     vUv = vec2(0.0);
     vGlyph = 0.0;
     vTint = vec3(0.0);
+    vLift = 0.0;
     return;
   }
 
@@ -276,7 +278,8 @@ void main() {
   float peak = max(tint.r, max(tint.g, tint.b));
   vTint = uColor && peak > 0.0 ? tint / peak : vec3(1.0);
 
-  gl_Position = uViewProj * vec4(xy, cell.g * uDepth, 1.0);
+  vLift = cell.g * uDepth;
+  gl_Position = uViewProj * vec4(xy, vLift, 1.0);
   vUv = corner;
   vGlyph = floor(cell.r * 255.0 + 0.5);
 }`;
@@ -289,17 +292,25 @@ uniform int uCount;
 uniform float uTilePx;
 uniform int uAccentFrom; // glyphs from this index up are drawn in uAccent
 uniform vec3 uAccent;
+uniform vec4 uFrame; // the frame in canvas px: x0, y0, x1, y1
+uniform float uSpillLift; // past the frame, only glyphs raised above this show
 
 in vec2 vUv;
 flat in float vGlyph;
 flat in vec3 vTint;
+flat in float vLift;
 out vec4 outColor;
+
 
 void main() {
   // Half a texel in from the tile edges, so neighbouring glyphs never bleed in.
   float inset = 0.5 / uTilePx;
   vec2 local = clamp(vUv, inset, 1.0 - inset);
   float a = texture(uAtlas, vec2((vGlyph + local.x) / float(uCount), local.y)).a;
+  vec2 p = gl_FragCoord.xy;
+  if (any(lessThan(p, uFrame.xy)) || any(greaterThan(p, uFrame.zw))) {
+    a *= smoothstep(uSpillLift * 0.9, uSpillLift * 1.1, vLift);
+  }
   if (a <= 0.0) discard;
   // Additive blend: order-independent, and overlapping glyphs glow in 3D.
   vec3 color = vGlyph >= float(uAccentFrom) ? uAccent : vTint;

@@ -48,6 +48,9 @@ const rotationY = (a) => {
 
 export const IDENTITY = translation(0, 0, 0);
 
+// Shrinks the whole view by `k` about the centre, in clip space.
+export const clipScale = (k, m) => (k === 1 ? m : multiply(scaling(k, k, 1), m));
+
 // Narrow lens, so deep reliefs don't balloon toward the camera.
 const FOV = (18 * Math.PI) / 180;
 // Where the flat image plane exactly fills the view: untilted and at depth 0,
