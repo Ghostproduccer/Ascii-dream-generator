@@ -1,0 +1,232 @@
+import {
+  CELLS_FS,
+  FULLSCREEN_VS,
+  GLYPHS_FS,
+  GLYPHS_VS,
+  MAX_GLYPHS,
+  SUB,
+  SUBCELL_FS,
+} from "./shaders";
+
+export { MAX_GLYPHS };
+
+export const EMPTY_CELL = 255;
+
+const compile = (gl, type, source) => {
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    throw new Error(`Shader compile error: ${gl.getShaderInfoLog(shader)}`);
+  }
+  return shader;
+};
+
+const createProgram = (gl, vs, fs) => {
+  const program = gl.createProgram();
+  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vs));
+  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(`Program link error: ${gl.getProgramInfoLog(program)}`);
+  }
+  const uniforms = {};
+  const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < count; i++) {
+    const { name } = gl.getActiveUniform(program, i);
+    uniforms[name] = gl.getUniformLocation(program, name);
+  }
+  return { program, uniforms };
+};
+
+const createTexture = (gl, filter) => {
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return texture;
+};
+
+const allocate = (gl, texture, width, height) => {
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+};
+
+// Throws if WebGL2 is unavailable or a shader fails to build.
+export function createAsciiRenderer(canvas) {
+  const gl = canvas.getContext("webgl2", {
+    alpha: false,
+    antialias: false,
+    premultipliedAlpha: false,
+    preserveDrawingBuffer: false,
+  });
+  if (!gl) throw new Error("WebGL2 is not supported on this device");
+
+  const subcells = createProgram(gl, FULLSCREEN_VS, SUBCELL_FS);
+  const cells = createProgram(gl, FULLSCREEN_VS, CELLS_FS);
+  const glyphs = createProgram(gl, GLYPHS_VS, GLYPHS_FS);
+  // Geometry comes from gl_VertexID / gl_InstanceID, but WebGL still wants a VAO.
+  const vao = gl.createVertexArray();
+
+  const imageTexture = createTexture(gl, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  const atlasTexture = createTexture(gl, gl.LINEAR);
+  const subTexture = createTexture(gl, gl.NEAREST);
+  const cellTexture = createTexture(gl, gl.NEAREST);
+  const tintTexture = createTexture(gl, gl.NEAREST);
+  const subFramebuffer = gl.createFramebuffer();
+  const cellFramebuffer = gl.createFramebuffer();
+
+  let hasImage = false;
+  let atlas = null;
+  let cellSize = [0, 0];
+
+  const ensureCellTargets = (cols, rows) => {
+    if (cellSize[0] === cols && cellSize[1] === rows) return;
+    cellSize = [cols, rows];
+    allocate(gl, subTexture, cols * SUB, rows * SUB);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, subFramebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, subTexture, 0);
+    allocate(gl, cellTexture, cols, rows);
+    allocate(gl, tintTexture, cols, rows);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, cellFramebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, cellTexture, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, tintTexture, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  };
+
+  const maxSize = Math.min(
+    gl.getParameter(gl.MAX_TEXTURE_SIZE),
+    gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
+    ...gl.getParameter(gl.MAX_VIEWPORT_DIMS),
+  );
+
+  return {
+    maxSize: () => maxSize,
+
+    // Browsers may silently give a smaller drawing buffer than asked.
+    bufferSize: () => [gl.drawingBufferWidth, gl.drawingBufferHeight],
+
+    get ready() {
+      return hasImage && atlas !== null;
+    },
+
+    setImage(source) {
+      gl.bindTexture(gl.TEXTURE_2D, imageTexture);
+      // Premultiplied, so mipmaps average colour by coverage (no dark fringes).
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      hasImage = true;
+    },
+
+    // `count` square tiles of `tilePx`, ordered from least ink; `coverage` 0..1 each.
+    setAtlas(source, count, tilePx, coverage) {
+      gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      const table = new Float32Array(MAX_GLYPHS).fill(1);
+      table.set(coverage.slice(0, MAX_GLYPHS));
+      atlas = { count: Math.min(count, MAX_GLYPHS), tilePx, coverage: table };
+    },
+
+    draw(s) {
+      if (!this.ready) return;
+      ensureCellTargets(s.cols, s.rows);
+      gl.bindVertexArray(vao);
+      gl.disable(gl.BLEND);
+      gl.activeTexture(gl.TEXTURE0);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, subFramebuffer);
+      gl.viewport(0, 0, s.cols * SUB, s.rows * SUB);
+      gl.useProgram(subcells.program);
+      gl.bindTexture(gl.TEXTURE_2D, imageTexture);
+      const su = subcells.uniforms;
+      gl.uniform1i(su.uImage, 0);
+      gl.uniform2i(su.uSubGrid, s.cols * SUB, s.rows * SUB);
+      gl.uniform1f(su.uStrength, s.strength);
+      gl.uniform1ui(su.uSeed, s.seed >>> 0);
+      gl.uniform1f(su.uPhase, s.phase);
+      gl.uniform1i(su.uLive, s.live ? 1 : 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, cellFramebuffer);
+      gl.viewport(0, 0, s.cols, s.rows);
+      gl.useProgram(cells.program);
+      gl.bindTexture(gl.TEXTURE_2D, subTexture);
+      const cu = cells.uniforms;
+      gl.uniform1i(cu.uSub, 0);
+      gl.uniform1i(cu.uCount, atlas.count);
+      gl.uniform1fv(cu["uCoverage[0]"], atlas.coverage);
+      gl.uniform2f(cu.uLevels, s.levels.lo, s.levels.hi);
+      gl.uniform1f(cu.uContrast, s.contrast);
+      gl.uniform1f(cu.uBlackPoint, s.blackPoint);
+      gl.uniform1f(cu.uDither, s.dither);
+      gl.uniform1i(cu.uInvert, s.invert ? 1 : 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      // Additive: order-independent, and overlapping glyphs glow in 3D.
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.useProgram(glyphs.program);
+      gl.bindTexture(gl.TEXTURE_2D, cellTexture);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, tintTexture);
+      const gu = glyphs.uniforms;
+      gl.uniform1i(gu.uCells, 0);
+      gl.uniform1i(gu.uAtlas, 1);
+      gl.uniform1i(gu.uTint, 2);
+      gl.uniform1i(gu.uScale, s.scale ? 1 : 0);
+      gl.uniform1i(gu.uColor, s.color ? 1 : 0);
+      gl.uniform2i(gu.uGrid, s.cols, s.rows);
+      gl.uniform1i(gu.uCount, atlas.count);
+      gl.uniform1f(gu.uTilePx, atlas.tilePx);
+      gl.uniformMatrix4fv(gu.uViewProj, false, s.viewProj);
+      gl.uniform1f(gu.uDepth, s.depth);
+      gl.uniform1i(gu.uAccentFrom, s.accentFrom);
+      gl.uniform3fv(gu.uAccent, s.accentColor);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.cols * s.rows);
+      gl.activeTexture(gl.TEXTURE0);
+    },
+
+    // The last draw's cells, row by row from the top: glyph index (EMPTY_CELL
+    // outside the image), ink 0..255 and rgb colour.
+    readCells() {
+      const [cols, rows] = cellSize;
+      const n = cols * rows;
+      const cell = new Uint8Array(n * 4);
+      const tint = new Uint8Array(n * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, cellFramebuffer);
+      gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      gl.readPixels(0, 0, cols, rows, gl.RGBA, gl.UNSIGNED_BYTE, cell);
+      gl.readBuffer(gl.COLOR_ATTACHMENT1);
+      gl.readPixels(0, 0, cols, rows, gl.RGBA, gl.UNSIGNED_BYTE, tint);
+      gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      const indices = new Uint8Array(n);
+      const inks = new Uint8Array(n);
+      const colors = new Uint8Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        indices[i] = cell[i * 4 + 2] > 127 ? EMPTY_CELL : cell[i * 4];
+        inks[i] = cell[i * 4 + 3];
+        colors[i * 3] = tint[i * 4];
+        colors[i * 3 + 1] = tint[i * 4 + 1];
+        colors[i * 3 + 2] = tint[i * 4 + 2];
+      }
+      return { cols, rows, indices, inks, colors };
+    },
+
+    destroy() {
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    },
+  };
+}

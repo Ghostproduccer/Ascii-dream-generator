@@ -1,68 +1,31 @@
 <script setup>
-import { ref } from "vue";
-import AsciiAnimationComponent from "./AsciiAnimationComponent.vue";
+import { computed } from "vue";
+import { useTicker } from "@/composables/useTicker";
 
-const symbols = ref([
-  "▚",
-  "▦",
-  "▂",
-  "┐",
-  "▗",
-  "▣",
-  "▄",
-  "▌",
-  "┤",
-  "▅",
-  "▇",
-  "└",
-  "░",
-  "┬",
-  "▧",
-  "▁",
-  "┘",
-  "▖",
-  "▞",
-  "│",
-  "▢",
-  "▤",
-  "▓",
-  "▝",
-  "▨",
-  "┴",
-  "□",
-  "▀",
-  "┼",
-  "■",
-  "─",
-  "▐",
-  "├",
-  "┌",
-  "▃",
-  "═",
-  "▩",
-  "▘",
-]);
+// Single UTF-16 units only, so string indexing is safe.
+const SYMBOLS = "▚▦▂┐▗▣▄▌┤▅▇└░┬▧▁┘▖▞│▢▤▓▝▨┴□▀┼■─▐├┌▃═▩▘";
+const SYMBOL_COUNT = 80;
+const FRAME_INTERVAL = 100;
 
-const symbolCount = 80;
-const floatingSymbols = Array.from({ length: symbolCount });
+const random = (min, max) => min + Math.random() * (max - min);
+
+const symbolStyles = Array.from({ length: SYMBOL_COUNT }, () => ({
+  top: `${random(0, 100)}vh`,
+  left: `${random(0, 100)}vw`,
+  fontSize: `${random(3, 13)}px`,
+  animationDuration: `${random(25, 35)}s`,
+  animationDelay: `${random(0, 5)}s`,
+  color: `color-mix(in srgb, var(--color-primary) ${Math.round(random(5, 45))}%, transparent)`,
+}));
+
+const tick = useTicker(FRAME_INTERVAL);
+const currentSymbol = computed(() => SYMBOLS[tick.value % SYMBOLS.length]);
 </script>
 
 <template>
-  <div class="ascii-background">
-    <span
-      v-for="(s, i) in floatingSymbols"
-      :key="i"
-      class="symbol"
-      :style="{
-        top: Math.random() * 100 + 'vh',
-        left: Math.random() * 100 + 'vw',
-        fontSize: 3 + Math.random() * 10 + 'px',
-        animationDuration: 25 + Math.random() * 10 + 's',
-        animationDelay: Math.random() * 5 + 's',
-        color: `rgba(255,255,255,${0.05 + Math.random() * 0.4})`,
-      }"
-    >
-      <ascii-animation-component :frames="symbols" :interval="100" />
+  <div class="ascii-background" aria-hidden="true">
+    <span v-for="(style, i) in symbolStyles" :key="i" class="symbol" :style="style">
+      {{ currentSymbol }}
     </span>
   </div>
 </template>
@@ -70,27 +33,23 @@ const floatingSymbols = Array.from({ length: symbolCount });
 <style scoped>
 .ascii-background {
   position: fixed;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0;
   pointer-events: none;
   z-index: -1;
   overflow: hidden;
+  contain: strict;
 }
 
 .symbol {
   position: absolute;
   font-family: monospace;
-  white-space: pre;
-  animation-name: float;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
+  line-height: 1.1;
+  animation: float linear infinite;
 }
 
 @keyframes float {
   0% {
-    transform: translateY(0) rotate(0deg);
+    transform: translateY(0);
     opacity: 0;
   }
   10% {
@@ -99,6 +58,12 @@ const floatingSymbols = Array.from({ length: symbolCount });
   100% {
     transform: translateY(-50vh);
     opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .symbol {
+    animation: none;
   }
 }
 </style>

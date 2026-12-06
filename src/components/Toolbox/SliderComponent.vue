@@ -1,80 +1,148 @@
 <script setup>
-import { watch, ref } from 'vue'
+import { computed, useId } from "vue";
 
 const props = defineProps({
-  minValue: {
-    type: Number,
-    required: true,
-  },
-  maxValue: {
-    type: Number,
-    required: true,
-  },
-  placeholder: {
-    type: String,
-    required: true,
-  },
-  inverted: { 
-    type: Boolean, 
-    default: false }
-})
-const modelValue = defineModel()
-const localValue = props.inverted ? ref(props.maxValue -(modelValue.value - props.minValue)) : ref(modelValue.value)
+  label: { type: String, required: true },
+  min: { type: Number, required: true },
+  max: { type: Number, required: true },
+  // Moving right lowers the stored value.
+  inverted: { type: Boolean, default: false },
+});
 
-watch(modelValue, (newVal) => {
-  if (!props.inverted) {
-    if (newVal !== localValue.value) localValue.value = newVal
-  } else {
-    if (newVal !== localValue.value) localValue.value = props.maxValue - (newVal - props.minValue)
-  }
-})
+const model = defineModel({ type: Number, required: true });
+const id = useId();
 
-let debounceTimer = null
-watch(localValue, (newVal) => {
-  if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => {
-    if (!props.inverted) {
-      modelValue.value = Number(newVal)
-    } else {
-      modelValue.value = props.maxValue - (Number(newVal) - props.minValue)
-    }
-  }, 100)
-})
+const mirror = (value) => props.max + props.min - value;
+
+const displayValue = computed({
+  get: () => (props.inverted ? mirror(model.value) : model.value),
+  set: (value) => (model.value = props.inverted ? mirror(value) : value),
+});
+
+const fill = computed(() => ((displayValue.value - props.min) / (props.max - props.min)) * 100);
 </script>
 
 <template>
-  <div class="container">
-    <label for="title">{{ props.placeholder }}</label>
+  <div class="fader">
+    <div class="head">
+      <label :for="id">{{ label }}</label>
+      <output :for="id" class="value">{{ displayValue }}</output>
+    </div>
     <input
-      id="brightness"
-      class="slider"
+      :id="id"
+      v-model.number="displayValue"
+      class="range"
       type="range"
-      :min="props.minValue"
-      :max="props.maxValue"
-      v-model.number="localValue"
+      :min="min"
+      :max="max"
+      :style="{ '--fill': `${fill}%` }"
     />
-    <div class="value">{{ localValue }}</div>
   </div>
 </template>
 
 <style scoped>
-.container {
+.fader {
   display: flex;
   flex-direction: column;
-  width: 100%;
+  gap: 0.15rem;
 }
-.slider {
-  width: 100%;
-  height: 6px;
-   accent-color: var(--color-muted);
-  border-radius: 3px;
-  outline: none;
-  cursor: pointer;
-  transition: background-color 0.3s ease;
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 0.75rem;
+  line-height: 1.2;
 }
+
+label {
+  color: var(--color-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
 .value {
-  text-align: right;
-  font-size: 0.9rem;
   color: var(--color-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.range {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 1.25rem;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.range:focus-visible {
+  outline: none;
+}
+
+.range::-webkit-slider-runnable-track {
+  height: 2px;
+  background: linear-gradient(
+    to right,
+    var(--color-primary) var(--fill),
+    var(--color-secondary) var(--fill)
+  );
+}
+
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 8px;
+  height: 14px;
+  margin-top: -6px;
+  background: var(--color-primary);
+  border: none;
+  border-radius: 0;
+}
+
+.range:focus-visible::-webkit-slider-thumb {
+  outline: 1px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.range::-moz-range-track {
+  height: 2px;
+  background: var(--color-secondary);
+}
+
+.range::-moz-range-progress {
+  height: 2px;
+  background: var(--color-primary);
+}
+
+.range::-moz-range-thumb {
+  width: 8px;
+  height: 14px;
+  background: var(--color-primary);
+  border: none;
+  border-radius: 0;
+}
+
+.range:focus-visible::-moz-range-thumb {
+  outline: 1px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .range {
+    height: 2.5rem;
+  }
+
+  .range::-webkit-slider-thumb {
+    width: 12px;
+    height: 20px;
+    margin-top: -9px;
+  }
+
+  .range::-moz-range-thumb {
+    width: 12px;
+    height: 20px;
+  }
 }
 </style>
